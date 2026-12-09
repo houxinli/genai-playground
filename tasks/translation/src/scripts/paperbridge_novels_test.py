@@ -110,7 +110,7 @@ class PaperbridgeNovelsTest(unittest.TestCase):
 
     def test_works_marking_minors_are_not_exported(self):
         pub = load_published(self._ref())
-        for marker in ("JK", "女子中学生", "ショタ", "ロリ", "◯K"):
+        for marker in ("JK", "女子中学生", "ショタ", "ロリ", "◯K", "精通", "小学校"):
             for seg in pub["revision"]["segments"]:
                 if seg["kind"] == "metadata.tags":
                     seg["source_text"] = f"[{marker}, 日常]"
@@ -127,6 +127,41 @@ class PaperbridgeNovelsTest(unittest.TestCase):
         batch, notes = self._export()
         self.assertEqual(batch["works"], [])
         self.assertIn("多个 workspace 指向不同版本", notes[0])
+
+    def _source(self, sid, *, title, tags="[テスト, 日常]", date="2026-01-01T09:00:00+09:00"):
+        text = SRC.read_text(encoding="utf-8")
+        text = (text.replace("novel_id: 700001", f"novel_id: {sid}").replace("title: 朝の挨拶", f"title: {title}")
+                .replace("tags: [テスト, 日常]", f"tags: {tags}")
+                .replace("create_date: 2026-01-01T09:00:00+09:00", f"create_date: {date}"))
+        path = self.data / "pixiv" / "700000" / f"{sid}.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_status_lists_untranslated_newest_first_and_hides_minor_titles(self):
+        self._source("700001", title="朝の挨拶")
+        self._source("700002", title="古い話", date="2026-02-01T00:00:00+09:00")
+        self._source("700003", title="新しい話", date="2026-03-01T00:00:00+09:00")
+        self._source("700004", title="秘密の話", tags="[JK, 日常]")
+        self._source("700005", title="壊れた", date="2026-04-01T00:00:00+09:00")
+        broken = self.data / "pixiv" / "700000" / "700005.txt"
+        broken.write_text("本文だけ", encoding="utf-8")
+        status = pn.build_status(self.data, self.wsroot, [{"provider": "pixiv", "creator": "700000", "name": "テスト作者"}])
+        self.assertEqual(status["schema_version"], 1)
+        [author] = status["authors"]
+        self.assertEqual((author["downloaded"], author["published"], author["excluded"], author["missing_hidden"]),
+                         (5, 1, 1, 1))
+        self.assertEqual([m["id"] for m in author["missing"]], ["700003", "700002", "700005"])
+        self.assertEqual(author["missing"][0]["title"], "新しい話")
+        self.assertTrue(author["missing"][2]["reason"].startswith("unparseable"))
+        self.assertNotIn("秘密の話", json.dumps(status, ensure_ascii=False))
+        self.assertEqual(author["url"], "https://www.pixiv.net/users/700000/novels")
+        self.assertTrue(author["last_download_at"])
+
+    def test_status_for_author_without_downloads(self):
+        status = pn.build_status(self.data, self.wsroot, [{"provider": "fanbox", "creator": "nobody", "name": ""}])
+        [author] = status["authors"]
+        self.assertEqual((author["name"], author["downloaded"], author["missing"], author["last_download_at"]),
+                         ("nobody", 0, [], ""))
 
 
 if __name__ == "__main__":

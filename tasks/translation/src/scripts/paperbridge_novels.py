@@ -4,7 +4,7 @@
 
 导出:把已发布版本(current ref)按篇打成快照 batch,经 SSH 发布到 paperbridge;每段带
 document_qa / 假名检查的标记,网页据此筛出值得看的段。只导出已发布的篇——unresolved
-的篇没有可修订的版本,不进快照。标题/标签把角色标成未成年人的篇不导出(见 `_MINOR_MARKERS`)。
+的篇没有可修订的版本,不进快照。标题/标签把角色标成未成年人的篇不导出,管理页也不列标题(见 `_MINOR_MARKERS`)。
 
 导入:吃 `novels.cli edits` 取回的逐段修改,**走现有的人工修复路径**:改 `<sid>.zh.tsv`
 对应行 → 用 prepare 时的原始 job 重组 result → finish 重新发布(带 parent 血缘推进 ref)。
@@ -18,6 +18,7 @@ document_qa / 假名检查的标记,网页据此筛出值得看的段。只导�
 用法:
     make novels-export CREATOR=9425701 [PROVIDER=pixiv] [IDS=16852374,18137868] [FLAGGED=1] OUT=batch.json
     make novels-import EDITS=edits.json [DRY_RUN=1]
+    make novels-status OUT=status.json
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ try:
     from ..core.artifact_store import ArtifactStore
     from ..core.task_export import export_job, resolve_entities_for_revision
     from ..core.translate_user import _sync_result_from_tsv, finish_document
+    from .coverage_report import creator_sources, published_ids
     from .provenance_report import load_published
 except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -43,6 +45,7 @@ except ImportError:
     from core.artifact_store import ArtifactStore
     from core.task_export import export_job, resolve_entities_for_revision
     from core.translate_user import _sync_result_from_tsv, finish_document
+    from scripts.coverage_report import creator_sources, published_ids
     from scripts.provenance_report import load_published
 
 # 与 paperbridge `novels/schemas.py` 的 FlagCode / MAX_SEGMENT_CHARS 保持一致:服务器整批严格校验。
@@ -56,11 +59,15 @@ _KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 # 标题/系列名/标签里把角色标成未成年人的作品不导出:这个工具不用于修订涉及未成年人的性内容。
 # 没有开关可以绕过。
 _MINOR_MARKERS = re.compile(
-    r"JS|JC|JK|ＪＫ|ＪＣ|ＪＳ|小学生|中学生|高校生|女子高生|女子中学生|女子小学生|[小中高][◯○〇]生|[◯○〇][KC]"
-    r"|ロリ|ロ[◯○〇]|幼女|園児|ショタ")
+    r"JS|JC|JK|ＪＫ|ＪＣ|ＪＳ|小学|中学|高校生|女子高生|[小中高][◯○〇]生|[◯○〇][KC]"
+    r"|ロリ|ロ[◯○〇]|幼女|園児|ショタ|ランドセル|精通|初潮")
 _META_KINDS = ("metadata.title", "metadata.series_title", "metadata.tags")
 # 人名后括注读音「爱花(まなか)」是有意保留的,不算残留。
 _READING = re.compile(r"[（(][ぁ-ヿ・ ]+[）)]")
+
+
+def minor_marked(text: str) -> bool:
+    return bool(_MINOR_MARKERS.search(text))
 
 
 def _creator_name(workspaces_root: Path, creator: str) -> str:
@@ -148,7 +155,7 @@ def export_batch(workspaces_root: Path, provider: str, creator: str, *, ids: Opt
         except (OSError, KeyError, IndexError, json.JSONDecodeError) as exc:
             notes.append(f"{sid}: 读发布版本失败 {type(exc).__name__}: {exc}")
             continue
-        if _MINOR_MARKERS.search(" ".join(s["src"] for s in work["segments"] if s["kind"] in _META_KINDS)):
+        if minor_marked(" ".join(s["src"] for s in work["segments"] if s["kind"] in _META_KINDS)):
             minors.append(sid)
             continue
         too_long = [s["n"] for s in work["segments"] if max(len(s["src"]), len(s["zh"])) > MAX_SEGMENT_CHARS]
@@ -163,6 +170,71 @@ def export_batch(workspaces_root: Path, provider: str, creator: str, *, ids: Opt
     batch = {"schema_version": 1, "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
              "works": works}
     return batch, notes
+
+
+# ---------------------------------------------------------------- status
+
+_PROFILE_URLS = {"pixiv": "https://www.pixiv.net/users/{}/novels", "fanbox": "https://{}.fanbox.cc/posts"}
+MAX_MISSING_LISTED = 200
+
+
+def _meta_text(meta: Dict[str, Any]) -> str:
+    series = meta.get("series") if isinstance(meta.get("series"), dict) else {}
+    tags = meta.get("tags") if isinstance(meta.get("tags"), list) else []
+    return " ".join(str(x) for x in (meta.get("title") or "", series.get("title") or "", *tags))
+
+
+def _iso_mtime(path: Path) -> str:
+    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+
+
+def author_status(data_root: Path, provider: str, creator: str, name: str, done: set) -> Dict[str, Any]:
+    """一位作者的下载/发布概况。被标成未成年人的篇只计数,不列标题。"""
+    sources = creator_sources(data_root / provider / creator)
+    missing, excluded, hidden = [], 0, 0
+    for src in sources:
+        try:
+            meta, _ = si.parse_source(src)
+            reason = "untranslated"
+        except Exception as exc:  # noqa: BLE001 — 与 coverage 同口径:解析失败即"源坏了"
+            meta, reason = {}, f"unparseable: {type(exc).__name__}"
+        marked = minor_marked(_meta_text(meta))
+        excluded += marked
+        if src.stem in done:
+            continue
+        if marked:
+            hidden += 1
+            continue
+        missing.append({
+            "id": src.stem,
+            "title": str(meta.get("title") or "")[:300],
+            "chars": len(src.read_text(encoding="utf-8")),
+            "posted_at": str(meta.get("create_date") or meta.get("published_at") or "")[:40],
+            "reason": reason[:120],
+        })
+    missing.sort(key=lambda m: (m["posted_at"], m["id"]), reverse=True)
+    return {
+        "provider": provider,
+        "creator": creator,
+        "name": name or creator,
+        "url": _PROFILE_URLS[provider].format(creator),
+        "downloaded": len(sources),
+        "published": sum(1 for src in sources if src.stem in done),
+        "excluded": excluded,
+        "missing_hidden": hidden,
+        "missing": missing[:MAX_MISSING_LISTED],
+        "last_download_at": max((_iso_mtime(src) for src in sources), default=""),
+    }
+
+
+def build_status(data_root: Path, workspaces_root: Path, authors: List[Dict[str, str]]) -> Dict[str, Any]:
+    done = {provider: published_ids(provider, workspaces_root) for provider in _PROFILE_URLS}
+    return {
+        "schema_version": 1,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "authors": [author_status(data_root, a["provider"], a["creator"], a.get("name", ""), done[a["provider"]])
+                    for a in authors],
+    }
 
 
 # ---------------------------------------------------------------- import
@@ -310,11 +382,15 @@ def main() -> int:
     ex.add_argument("--flagged-only", action="store_true", help="只导出至少一段有标记的篇")
     ex.add_argument("--author", default=None, help="网页上显示的作者名;缺省取合集 manifest")
     ex.add_argument("--out", type=Path, required=True)
+    st = sub.add_parser("status", help="管理页总览:各作者已下载/已发布/缺译")
+    st.add_argument("--authors", type=Path, default=Path("tasks/translation/config/novel_authors.json"))
+    st.add_argument("--data-root", type=Path, default=Path("tasks/translation/data"))
+    st.add_argument("--out", type=Path, required=True)
     im = sub.add_parser("import")
     im.add_argument("--edits", type=Path, required=True, help="novels.cli edits 的输出 JSON")
     im.add_argument("--dry-run", action="store_true")
     im.add_argument("--entity-store", type=Path, default=Path("tasks/translation/data/entities"))
-    for p in (ex, im):
+    for p in (ex, st, im):
         p.add_argument("--workspaces-root", type=Path, default=Path("tasks/translation/data/workspaces"))
     im.add_argument("--data-root", type=Path, default=Path("tasks/translation/data"))
     args = ap.parse_args()
@@ -329,6 +405,16 @@ def main() -> int:
         flagged = sum(1 for w in batch["works"] for s in w["segments"] if s["flags"])
         print(f"已导出 {args.out}: {len(batch['works'])} 篇,{flagged} 段带标记,"
               f"{args.out.stat().st_size / 1e6:.1f} MB")
+        return 0
+
+    if args.command == "status":
+        authors = json.loads(args.authors.read_text(encoding="utf-8"))["authors"]
+        status = build_status(args.data_root, args.workspaces_root, authors)
+        args.out.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        for a in status["authors"]:
+            gap = len(a["missing"]) + a["missing_hidden"]
+            print(f"{a['provider']}:{a['creator']:<12} 已下载 {a['downloaded']:>4}  已发布 {a['published']:>4}  "
+                  f"缺 {gap:>3}(不列 {a['missing_hidden']})")
         return 0
 
     payload = json.loads(args.edits.read_text(encoding="utf-8"))

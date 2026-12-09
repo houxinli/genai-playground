@@ -1,0 +1,14 @@
+{
+  "_comment": "paperbridge /novels/ 管理页的作者名单。顺序即页面顺序;name 用于页面显示(fanbox 源文件不带作者名)。",
+  "authors": [
+    {"provider": "pixiv", "creator": "9425701", "name": "ひむろう"},
+    {"provider": "pixiv", "creator": "50235390", "name": "揉寺"},
+    {"provider": "pixiv", "creator": "46788631", "name": "黒岩"},
+    {"provider": "pixiv", "creator": "34905836", "name": "オーキスギスキー"},
+    {"provider": "pixiv", "creator": "104039620", "name": "錆流浪"},
+    {"provider": "pixiv", "creator": "40493601", "name": "てんび"},
+    {"provider": "pixiv", "creator": "53230930", "name": "粒子"},
+    {"provider": "pixiv", "creator": "18330282", "name": "タケノコ"},
+    {"provider": "fanbox", "creator": "momizi813", "name": "momizi813"}
+  ]
+}

@@ -258,3 +258,17 @@ make annotate MODE=status PROVIDER=pixiv WS=$WS
 ./scripts/monitor_translation.sh monitor
 ./scripts/monitor_translation.sh stats
 ```
+
+## paperbridge 管理页（/novels/）
+
+`https://app.paperbridge.dev/novels/` 有两个视图：**总览**（各作者已下载 / 已发布 / 缺译，缺译的篇按投稿时间列出）
+和**修订**（逐段改译文）。数据都由本机推上去，服务器不跑流水线：
+
+```bash
+make novels-status OUT=/tmp/status.json     # 作者名单：config/novel_authors.json
+# 在 paperbridge 仓库发布：
+./scripts/vps_ssh.sh 'cd ~/paperbridge && docker compose exec -T api python -m paperbridge_api.novels.cli status --owner admin' < /tmp/status.json
+```
+
+标题、系列名或标签把角色标成未成年人的作品（`paperbridge_novels._MINOR_MARKERS`）不导出修订，
+总览也只计数不列标题。修订的导出 / 导入见 `make novels-export` / `make novels-import`。

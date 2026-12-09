@@ -99,7 +99,7 @@ mlx-logs:
 	./scripts/manage_mlx.sh logs
 
 # 下载任务管理
-.PHONY: novels-export novels-import provenance pixiv-download fanbox-download fanbox-browser-script
+.PHONY: novels-export novels-import novels-status provenance pixiv-download fanbox-download fanbox-browser-script
 
 pixiv-download:
 	@echo "📥 下载 Pixiv 作者小说..."
@@ -290,6 +290,11 @@ novels-export:
 novels-import:
 	@test -n "$(EDITS)" || { echo "novels-import 需要 EDITS="; exit 2; }
 	$(PY) tasks/translation/src/scripts/paperbridge_novels.py import --edits "$(EDITS)" $(if $(DRY_RUN),--dry-run)
+
+# 管理页总览快照:作者名单见 tasks/translation/config/novel_authors.json;发布走 paperbridge novels.cli status。
+novels-status:
+	@test -n "$(OUT)" || { echo "novels-status 需要 OUT="; exit 2; }
+	$(PY) tasks/translation/src/scripts/paperbridge_novels.py status --out "$(OUT)"
 
 # 翻译覆盖率:已下载但至今没有发布译文的篇(只读)。provenance 只看已发布的篇，看不见漏网的。
 # 用法: make coverage [PROVIDER=pixiv] [CREATOR=9425701] [FORMAT=table|json]
