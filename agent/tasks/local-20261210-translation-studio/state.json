@@ -71,7 +71,7 @@
     {
       "id": "S2",
       "title": "数据与迁移",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "S1"
       ],
@@ -82,7 +82,7 @@
     {
       "id": "S3",
       "title": "执行服务",
-      "status": "pending",
+      "status": "in_progress",
       "depends_on": [
         "S2"
       ],
@@ -114,10 +114,10 @@
     }
   ],
   "next_action": {
-    "step_id": "S2",
-    "instruction": "实现 canonical library 与只读迁移，执行 TDD 和既有回归。",
+    "step_id": "S3",
+    "instruction": "实现持久队列、连接器、翻译、打包与 Drive，并验证崩溃恢复及服务闭环。",
     "acceptance": [
-      "Task 1 tests and review pass"
+      "Task 2 tests and independent review pass"
     ]
   },
   "validation": {
@@ -126,15 +126,21 @@
       "conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
       "make studio-test"
     ],
-    "last_results": []
+    "last_results": [
+      {
+        "command": "apps/translation-studio/.venv/bin/python -B -m pytest apps/translation-studio/tests -q -p no:cacheprovider",
+        "status": "passed",
+        "summary": "64 passed; independent review approved."
+      }
+    ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-20261210-specs-codex",
-    "timestamp": "2026-12-11T05:32:31.257992+00:00",
+    "checkpoint_id": "cp-20261210-data-reviewed-codex",
+    "timestamp": "2026-12-11T06:02:35.105315+00:00",
     "agent": "codex",
-    "observed_head": "6070067636bb72387b083ab7dd971ac4248a872f",
-    "summary": "Module specs and implementation plan complete"
+    "observed_head": "20249a76974a5c308ddcee6cf6c5f44e973c0eec",
+    "summary": "Data module and migration reviewed"
   },
   "next_task": null
 }
