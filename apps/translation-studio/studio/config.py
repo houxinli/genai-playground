@@ -16,7 +16,8 @@ def validate_disjoint_paths(data_dir: Path, import_roots: list[Path]) -> None:
     legacy_suffix = ("tasks", "translation", "data")
     if any(path.parts[-3:] == legacy_suffix for path in (data_dir, *data_dir.parents)):
         raise ValidationError("工作台数据目录与旧数据或导入根重叠。")
-    repository_legacy_root = Path(__file__).resolve().parents[3] / "tasks" / "translation" / "data"
+    parents = Path(__file__).resolve().parents
+    repository_legacy_root = parents[min(3, len(parents)-1)] / "tasks" / "translation" / "data"
     for root in [*import_roots, repository_legacy_root]:
         root = root.resolve()
         if data_dir.is_relative_to(root) or root.is_relative_to(data_dir):

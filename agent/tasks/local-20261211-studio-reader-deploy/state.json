@@ -39,6 +39,12 @@
       "summary": "Bootstrap existing published88snapshots only; preserve old pending edits",
       "reason": "Existing server data is already authorized and avoids bulk local corpus transfer",
       "status": "active"
+    },
+    {
+      "id": "D3",
+      "summary": "Independent auth gateway calls existing /auth/me; isolate deployment from broker API",
+      "reason": "Live API uses ibkr; translation deployment must preserve it",
+      "status": "active"
     }
   ],
   "open_questions": [],
@@ -47,7 +53,7 @@
     {
       "id": "S1",
       "title": "Reader and hosting support",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [],
       "acceptance": [
         "Studio tests and browser reader pass"
@@ -56,7 +62,7 @@
     {
       "id": "S2",
       "title": "Paperbridge integration",
-      "status": "pending",
+      "status": "in_progress",
       "depends_on": [
         "S1"
       ],
@@ -77,10 +83,11 @@
     }
   ],
   "next_action": {
-    "step_id": "S1",
-    "instruction": "Finish reader browser verification and commit; then sync pinned snapshot into paperbridge",
+    "step_id": "S2",
+    "instruction": "Verify isolated gateway Linux deployment and full host check, then review and promote",
     "acceptance": [
-      "Tests and reading flow pass"
+      "No existing API restart",
+      "HTTPS owner access and88published works"
     ]
   },
   "validation": {
@@ -88,7 +95,12 @@
       "make studio-test",
       "make agent-validate"
     ],
-    "last_results": []
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "result": "passed:173Python/20Node"
+      }
+    ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {

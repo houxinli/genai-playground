@@ -49,3 +49,10 @@ def test_multiline_snapshot_source_never_creates_partial_work(tmp_path,bad):
  lib=Library(tmp_path/"data"); value=work(); value["segments"][1]["src"]=bad
  with pytest.raises(ValidationError):import_snapshot(lib,value)
  assert lib.list_documents()==[]
+
+def test_container_source_layout_does_not_assume_repository_depth(tmp_path,monkeypatch):
+ import studio.config as module
+ monkeypatch.setattr(module,"__file__","/app/studio/config.py")
+ assert Settings(data_dir=tmp_path/"data").data_dir==tmp_path/"data"
+ with pytest.raises(ValidationError):
+  Settings(data_dir=tmp_path/"repo/tasks/translation/data")
