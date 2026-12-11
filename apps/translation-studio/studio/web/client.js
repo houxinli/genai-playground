@@ -45,9 +45,9 @@ export async function allPages(api, path) {
   }
 }
 
-export async function readTextFile(file) {
+export async function readTextFile(file, { forUpload = true } = {}) {
   if (!file) throw new Error("请选择文件。");
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error("文件超过 20 MiB。");
+  if (forUpload && file.size > MAX_UPLOAD_BYTES) throw new Error("文件超过 20 MiB。");
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
   } catch {

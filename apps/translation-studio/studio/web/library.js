@@ -337,7 +337,7 @@ function exchangePanel(context, document, refresh) {
   const original = input({ type: "file", name: "original_bundle", accept: ".json,application/json", required: true });
   const templateForm = submit(h("form", { class: "stack" },
     field("已导出的任务包 JSON", original, "选择交给 Agent 的同一份任务包。")), "下载结果模板", async () => {
-    const bundle = parseJSON(await readTextFile(original.files[0]));
+    const bundle = parseJSON(await readTextFile(original.files[0], { forUpload: false }));
     const isId = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
     if (bundle?.schema_version !== 1 || bundle.document_id !== document.id || !isId(bundle.bundle_id) ||
       !isId(bundle.revision_id) || (bundle.base_version_id !== null && !isId(bundle.base_version_id)) ||

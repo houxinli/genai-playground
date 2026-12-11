@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import { showDocument } from "../../studio/web/library.js";
@@ -215,4 +216,69 @@ test("opening another segment cannot re-enable an editor with a pending PATCH", 
   await setImmediate();
   assert.equal(segment(0).querySelector("textarea"), undefined);
   assert.equal(segment(1).querySelector("textarea").textContent, "第二段草稿。");
+});
+
+async function submitFile(t, button, file) {
+  const form = button.parent.parent;
+  form.querySelector("input").files = [file];
+  const finished = Promise.withResolvers();
+  const removeAttribute = form.removeAttribute.bind(form);
+  t.mock.method(form, "removeAttribute", (name) => {
+    removeAttribute(name);
+    if (name === "aria-busy") finished.resolve();
+  });
+  form.dispatchEvent(new Event("submit"));
+  await finished.promise;
+  return form;
+}
+
+test("template handler accepts a generated bundle larger than the HTTP upload limit", async (t) => {
+  const uploadLimit = 20 * 1024 * 1024;
+  const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const source = "庭".repeat(80);
+  const segments = Array.from({ length: 65_000 }, (_, index) => ({
+    id: digest([revision1, index, source]), index, source,
+  }));
+  const core = {
+    base_version_id: version1, document_id: workId, glossary: [],
+    revision_id: revision1, schema_version: 1, segments,
+  };
+  const bundle = { ...core, bundle_id: digest(core) };
+  const sourceInput = JSON.stringify({
+    provider: "local", creator_id: "test", source_id: "large", title: "合成作品",
+    text: Array(segments.length).fill(source).join("\n"),
+  });
+  assert.ok(Buffer.byteLength(sourceInput) < uploadLimit);
+  const { context, downloads } = setup(t, async (path) => path.endsWith("/bundle") ? bundle : work());
+
+  await showDocument(context, workId);
+  locateButton(context.root, "导出任务包").click();
+  await setImmediate();
+  const original = new File([downloads[0]], "bundle-large.json", { type: "application/json" });
+  assert.ok(original.size > uploadLimit);
+  const form = await submitFile(t, locateButton(context.root, "下载结果模板"), original);
+
+  assert.equal(downloads.length, 2, form.textContent);
+  const template = JSON.parse(await downloads[1].text());
+  assert.equal(template.bundle_id, bundle.bundle_id);
+  assert.equal(template.translations.length, segments.length);
+  assert.ok(downloads[1].size < uploadLimit);
+});
+
+test("Agent result upload handler rejects files over 20 MiB before attempting the request", async (t) => {
+  const payload = JSON.stringify({
+    schema_version: 1, bundle_id: "1".repeat(64), document_id: workId,
+    revision_id: revision1, base_version_id: version1, producer: "fixture",
+    translations: ["x".repeat(20 * 1024 * 1024)],
+  });
+  let uploads = 0;
+  const { context } = setup(t, async (_path, options) => {
+    if (options?.method === "POST") uploads += 1;
+    return work();
+  });
+  await showDocument(context, workId);
+
+  const form = await submitFile(t, locateButton(context.root, "导入结果"), new File([payload], "result.json"));
+  assert.match(form.textContent, /文件超过 20 MiB/);
+  assert.equal(uploads, 0);
 });
