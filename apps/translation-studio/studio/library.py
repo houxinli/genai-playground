@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import defaultdict
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
@@ -20,6 +21,34 @@ def _required_string(value: object, message: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValidationError(message)
     return value.strip()
+
+
+def _glossary_key(entry: dict) -> tuple[str, str | None, str | None, str]:
+    return entry["scope"], entry.get("provider"), entry.get("creator_id"), entry["source"]
+
+
+def _glossary_entry(item: dict) -> dict:
+    if not isinstance(item, dict) or item.get("scope") not in ("global", "creator"):
+        raise ValidationError("术语作用域无效。")
+    scope = item["scope"]
+    source = _required_string(item.get("source"), "术语原文不能为空。")
+    target = _required_string(item.get("target"), "术语译文不能为空。")
+    entry = {"source": source, "target": target, "scope": scope}
+    provider = item.get("provider")
+    if scope == "global":
+        if item.get("creator_id") is not None or provider is not None:
+            raise ValidationError("全局术语不能指定作者或来源。")
+    else:
+        entry["creator_id"] = _required_string(item.get("creator_id"), "作者术语需要作者 ID。")
+        if provider is not None:
+            if not isinstance(provider, str) or provider not in _PROVIDERS:
+                raise ValidationError("作者术语来源无效。")
+            entry["provider"] = provider
+    if "legacy" in item:
+        if not isinstance(item["legacy"], dict):
+            raise ValidationError("旧术语来源必须为 JSON 对象。")
+        entry["legacy"] = json.loads(canonical_json(item["legacy"]))
+    return entry
 
 
 def _source_revision(source: dict) -> dict:
@@ -328,36 +357,58 @@ class Library:
         """Replace the glossary after validating scope and unique source keys."""
         if not isinstance(entries, list):
             raise ValidationError("术语条目必须是列表。")
-        cleaned = []
-        seen = set()
-        for item in entries:
-            if not isinstance(item, dict) or item.get("scope") not in ("global", "creator"):
-                raise ValidationError("术语作用域无效。")
-            scope = item["scope"]
-            source = _required_string(item.get("source"), "术语原文不能为空。")
-            target = _required_string(item.get("target"), "术语译文不能为空。")
-            creator = (
-                _required_string(item.get("creator_id"), "作者术语需要作者 ID。")
-                if scope == "creator" else None
-            )
-            if scope == "global" and item.get("creator_id") is not None:
-                raise ValidationError("全局术语不能指定作者 ID。")
-            if (scope, creator, source) in seen:
-                raise ValidationError("同一作用域已有此术语。")
-            seen.add((scope, creator, source))
-            entry = {"source": source, "target": target, "scope": scope}
-            if creator:
-                entry["creator_id"] = creator
-            cleaned.append(entry)
+        cleaned = [_glossary_entry(entry) for entry in entries]
+        if len({_glossary_key(entry) for entry in cleaned}) != len(cleaned):
+            raise ValidationError("同一作用域已有此术语。")
         with file_lock(self.data_dir / ".glossary.lock"):
             atomic_write_json(self.data_dir / "glossary.json", cleaned)
         return cleaned
 
-    def resolve_glossary(self, creator_id: str) -> list[dict]:
+    def resolve_glossary(self, creator_id: str, provider: str | None = None) -> list[dict]:
         entries = self.get_glossary()
         winners = {entry["source"]: entry for entry in entries if entry["scope"] == "global"}
-        winners.update((entry["source"], entry) for entry in entries if entry.get("creator_id") == creator_id)
+        creator = [entry for entry in entries if entry.get("creator_id") == creator_id]
+        winners.update((entry["source"], entry) for entry in creator if entry.get("provider") is None)
+        if provider is not None:
+            winners.update((entry["source"], entry) for entry in creator if entry.get("provider") == provider)
         return [winners[source] for source in sorted(winners)]
+
+    def merge_legacy_glossary(
+        self,
+        entries: list[dict],
+        *,
+        persist: bool,
+        commit_guard: Callable[[], AbstractContextManager[None]] = nullcontext,
+    ) -> list[str]:
+        """Preview or atomically merge legacy entries, retaining existing rules on conflicts."""
+        normalized = [_glossary_entry(entry) for entry in entries]
+        incoming = defaultdict(set)
+        for entry in normalized:
+            incoming[_glossary_key(entry)].add(entry["target"])
+
+        def merge(existing: list[dict]) -> tuple[list[dict], list[str]]:
+            rules = {_glossary_key(entry): entry for entry in existing}
+            outcomes = []
+            for entry in normalized:
+                key = _glossary_key(entry)
+                previous = rules.get(key)
+                if len(incoming[key]) > 1 or (previous and previous["target"] != entry["target"]):
+                    outcomes.append("conflicts")
+                elif previous:
+                    outcomes.append("unchanged")
+                else:
+                    rules[key] = entry
+                    outcomes.append("added")
+            return list(rules.values()), outcomes
+
+        if persist:
+            with commit_guard(), file_lock(self.data_dir / ".glossary.lock"):
+                rules, outcomes = merge(self.get_glossary())
+                if "added" in outcomes:
+                    atomic_write_json(self.data_dir / "glossary.json", rules)
+        else:
+            _, outcomes = merge(self.get_glossary())
+        return outcomes
 
     def import_legacy_history(
         self,

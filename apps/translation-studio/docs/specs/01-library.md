@@ -13,7 +13,8 @@
 - `Library.publish(document_id, revision_id, translations, *, expected_version_id, producer, glossary_snapshot=None) -> dict`：严格覆盖检查 + per-document flock + CAS。
 - `Library.edit(document_id, index, text, expected_version_id) -> dict`：基于 current 完整复制，仅改指定段，保留当前 producer 来源与 manual 标记。
 - `Library.restore(document_id, version_id, expected_version_id) -> dict`：仅同最新 revision 版本允许恢复；旧 revision 返回冲突。
-- `Library.get_glossary() -> list[dict]`；`set_glossary(entries) -> list[dict]`：entry `{source,target,scope,creator_id?}`，scope=global/creator；重复同作用域 source 拒绝；creator 优先 global。
+- `Library.get_glossary() -> list[dict]`；`set_glossary(entries) -> list[dict]`：entry `{source,target,scope,creator_id?,provider?,legacy?}`，scope=global/creator。作者条目可指定 provider；同一 scope/provider/creator_id/source 组合必须唯一。
+- `Library.resolve_glossary(creator_id, provider=None) -> list[dict]`：匹配 provider 的作者规则优先于不指定 provider 的作者规则，其次为全局规则。省略 provider 时只使用全局及不指定 provider 的作者规则。任务冻结解析后的条目。
 - 领域错误 `ValidationError`、`NotFoundError`、`ConflictError` 映射 422/404/409。
 
 ## 原子性与恢复

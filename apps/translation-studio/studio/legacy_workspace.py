@@ -290,3 +290,88 @@ def read_workspace(
             error(path, "旧当前引用格式无效。")
             invalid_ref = True
     return WorkspaceHistory(sources, versions, current, invalid_ref)
+
+_ENTITY_LEVELS = {"global", "provider", "creator", "series", "document"}
+_CREATOR_SCOPE = re.compile(r"(?:(pixiv|fanbox|local):)?([A-Za-z0-9_-]+)")
+
+
+def is_entity_shard(path: PurePosixPath) -> bool:
+    return (
+        len(path.parts) >= 2
+        and path.suffix == ".jsonl"
+        and path.parts[-2] in _ENTITY_LEVELS
+        and (len(path.parts) == 2 or path.parts[-3] == "entities")
+    )
+
+
+def _entity_entry(record: dict, path: PurePosixPath) -> tuple[dict | None, str | None]:
+    scope = record["scope"]
+    level, key = scope["level"], scope["key"]
+    source, target = record["source"], record["target"]
+    _require(record["schema_version"] == 1 and set(scope) == {"level", "key"} and level == path.parts[-2],
+             "旧术语作用域或格式与分片不符。")
+    _require((level == "global" and key is None) or (level != "global" and isinstance(key, str) and key.strip()),
+             "旧术语作用域键无效。")
+    if key is None:
+        shard_name = "_global"
+    else:
+        prefix = "".join(character if character.isalnum() or character in "-_" else "_" for character in key)[:48]
+        key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
+        shard_name = f"{prefix}__{key_hash}"
+    _require(path.stem == shard_name, "旧术语作用域键与分片不符。")
+    _require(
+        isinstance(source, str) and source.strip() and isinstance(target, str) and target.strip()
+        and record["status"] in ("locked", "approved", "candidate")
+        and record["authority"] in ("manual", "approved", "automatic")
+        and record["type"] in ("person", "org", "place", "term"),
+        "旧术语字段格式无效。",
+    )
+    entity_id = digest_json({"scope": scope, "source": source})[:24]
+    _require(record["entity_id"] == f"entity_{entity_id}", "旧术语 ID 与原文和作用域不符。")
+    provenance = {name: record[name] for name in ("entity_id", "scope", "status", "authority", "type", "updated_at")}
+    _timestamp(provenance["updated_at"])
+    for field in ("aliases", "readings", "forbidden"):
+        values = record.get(field, [])
+        _require(isinstance(values, list) and all(isinstance(value, str) and value.strip() for value in values),
+                 "旧术语来源字段格式无效。")
+        provenance[field] = values
+    if record["status"] == "candidate":
+        return None, "候选术语未批准，保留在原分片中。"
+    if level not in {"creator", "global"}:
+        return None, f"旧术语作用域 {level} 未自动导入。"
+    entry = {"source": source, "target": target, "scope": level, "legacy": provenance}
+    if level == "creator":
+        match = _CREATOR_SCOPE.fullmatch(key)
+        if not match:
+            return None, "旧作者术语的身份无法匹配工作台来源。"
+        provider, creator = match.groups()
+        entry["creator_id"] = creator
+        if provider:
+            entry["provider"] = provider
+    return entry, None
+
+
+def read_entities(
+    path: PurePosixPath,
+    content: str,
+    error: Callable[[PurePosixPath, str], None],
+    warning: Callable[[PurePosixPath, str], None],
+) -> tuple[list[dict], int]:
+    """Convert approved or locked entity records while reporting excluded records."""
+    entries, skipped = [], 0
+    for line in content.split("\n"):
+        if not line.strip():
+            continue
+        try:
+            entry, reason = _entity_entry(_decode(line), path)
+            if reason:
+                warning(path, reason)
+            if entry:
+                entries.append(entry)
+                continue
+        except ValidationError as exc:
+            error(path, str(exc))
+        except (KeyError, TypeError, ValueError, RecursionError, OverflowError):
+            error(path, "旧术语 JSON 或字段格式无效。")
+        skipped += 1
+    return entries, skipped

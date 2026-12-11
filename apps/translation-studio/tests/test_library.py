@@ -192,3 +192,21 @@ def test_publish_preserves_the_translation_indentation(library, source):
     doc = library.ingest(source)
     version = publish(library, doc, translations=["　第一行。", " 第二行。"])
     assert version["translations"] == ["　第一行。", " 第二行。"]
+
+
+def test_provider_specific_creator_glossary_never_crosses_providers(library):
+    from studio.errors import ValidationError
+
+    base = {"source": "夏子", "scope": "creator", "creator_id": "10"}
+    fallback = {**base, "target": "夏子"}
+    pixiv = {**base, "provider": "pixiv", "target": "小夏"}
+    fanbox = {**base, "provider": "fanbox", "target": "夏夏"}
+    library.set_glossary([fallback, pixiv, fanbox])
+    assert library.resolve_glossary("10", "pixiv") == [pixiv]
+    assert library.resolve_glossary("10", "fanbox") == [fanbox]
+    assert library.resolve_glossary("10") == [fallback]
+    assert library.resolve_glossary("20", "pixiv") == []
+    with pytest.raises(ValidationError):
+        library.set_glossary([pixiv, {**pixiv, "target": "不同"}])
+    with pytest.raises(ValidationError):
+        library.set_glossary([{"source": "夏子", "target": "小夏", "scope": "global", "provider": "pixiv"}])

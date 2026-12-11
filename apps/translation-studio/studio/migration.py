@@ -14,7 +14,7 @@ import yaml
 from .config import validate_disjoint_paths
 from .errors import ValidationError
 from .legacy_paths import inventory, open_root, read_legacy_file, relative_selection
-from .legacy_workspace import identify_shard, order_versions, read_workspace
+from .legacy_workspace import identify_shard, is_entity_shard, order_versions, read_entities, read_workspace
 from .library import Library
 from .storage import atomic_write_json, digest_json, read_json, utc_now
 
@@ -127,6 +127,7 @@ class _Report:
             "root_id": root_id, "relative_path": path.as_posix() if path.parts else "",
             "files": files, "documents": 0, "versions": 0, "skipped": 0,
             "errors": [], "warnings": [], "assets": [],
+            "glossary": {"added": 0, "unchanged": 0, "conflicts": 0, "skipped": 0},
         }
         self._issues: set[tuple[str, str, str]] = set()
         self._assets: set[PurePosixPath] = set()
@@ -256,7 +257,7 @@ class LegacyImporter:
             workspace: dict[tuple[str, str, str], dict[PurePosixPath, dict[str, PurePosixPath]]] = defaultdict(
                 lambda: defaultdict(dict)
             )
-            texts, legacy_assets = [], []
+            texts, legacy_assets, entity_shards = [], [], []
             for path, issue in found:
                 if issue:
                     report.error(path, issue)
@@ -269,6 +270,8 @@ class LegacyImporter:
                 elif shard := identify_shard(path):
                     identity, store, kind = shard
                     workspace[identity][store][kind] = path
+                elif is_entity_shard(path):
+                    entity_shards.append(path)
                 elif _unconverted_asset(path):
                     legacy_assets.append(path)
                 elif path.suffix.lower() == ".txt":
@@ -276,7 +279,7 @@ class LegacyImporter:
                 else:
                     report.data["skipped"] += 1
 
-            total = len(workspace) + len(texts) + len(legacy_assets)
+            total = len(workspace) + len(texts) + len(legacy_assets) + len(entity_shards)
             completed = 0
             documents = set()
             for identity, stores in workspace.items():
@@ -319,6 +322,28 @@ class LegacyImporter:
                 completed += 1
                 if progress:
                     progress(completed, total, "已检查旧源资产。")
+            entities = []
+            for path in entity_shards:
+                if has_cancelled():
+                    break
+                try:
+                    entries, skipped = read_entities(path, read_text(path), report.error, report.warning)
+                    entities.extend((path, entry) for entry in entries)
+                    report.data["glossary"]["skipped"] += skipped
+                except ValidationError as exc:
+                    report.error(path, str(exc))
+                    report.data["skipped"] += 1
+                completed += 1
+                if progress:
+                    progress(completed, total, "已检查旧术语分片。")
+            if entities and not has_cancelled():
+                outcomes = self.library.merge_legacy_glossary(
+                    [entry for _, entry in entities], persist=persist, commit_guard=self._commit_guard,
+                )
+                for (path, _), outcome in zip(entities, outcomes, strict=True):
+                    report.data["glossary"][outcome] += 1
+                    if outcome == "conflicts":
+                        report.warning(path, "旧术语与工作台已有条目或另一旧分片冲突，保留现有规则。")
             report.data["documents"] = len(documents)
             if has_cancelled():
                 report.data["cancelled"] = True

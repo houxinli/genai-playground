@@ -364,3 +364,76 @@ def test_conflicting_candidate_id_under_wrong_identity_blocks_publication(tmp_pa
     report = LegacyImporter(library, [root]).run("0")
     assert report["errors"]
     assert library.list_documents()[0]["current_version_id"] is None
+
+
+def _entity(root, level, key, japanese, chinese, *, status="approved", **fields):
+    scope = {"level": level, "key": key}
+    entity_id = f"entity_{_digest({'scope': scope, 'source': japanese})[:24]}"
+    entity = {
+        "schema_version": 1, "scope": scope, "entity_id": entity_id, "source": japanese, "target": chinese,
+        "type": "person", "authority": "manual", "status": status, "updated_at": "2026-01-02T00:00:00Z", **fields,
+    }
+    if key is None:
+        slug = "_global"
+    else:
+        prefix = "".join(character if character.isalnum() or character in "-_" else "_" for character in key)[:48]
+        slug = f"{prefix}__{hashlib.sha256(key.encode()).hexdigest()[:8]}"
+    shard = root / "entities" / level / f"{slug}.jsonl"
+    shard.parent.mkdir(parents=True, exist_ok=True)
+    with shard.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(entity, ensure_ascii=False) + "\n")
+    return entity
+
+
+def test_approved_and_locked_entity_rules_migrate_read_only_with_provenance(tmp_path, library):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    _entity(root, "global", None, "黒猫", "黑猫")
+    name = _entity(root, "creator", "pixiv:10", "夏子", "小夏", status="locked",
+                   aliases=["なっちゃん"], readings=["なつこ"], forbidden=["夏小姐"])
+    _entity(root, "creator", "fanbox:10", "夏子", "夏夏")
+    _entity(root, "creator", "pixiv:10", "沙織", "沙织", status="candidate")
+    _entity(root, "series", "pixiv:10:4", "春子", "春子")
+    _entity(root, "provider", "pixiv", "秋子", "秋子")
+    _entity(root, "document", "pixiv:10:20", "冬子", "冬子")
+    original = _file_hashes(root)
+
+    importer = LegacyImporter(library, [root])
+    preview = importer.preview("0")
+    assert preview["glossary"]["added"] == 3
+    assert preview["glossary"]["skipped"] == 4
+    assert not preview["errors"]
+    assert len(preview["warnings"]) == 4
+    assert not library.data_dir.exists()
+
+    report = importer.run("0")
+    assert report["glossary"]["added"] == 3
+    pixiv = {r["source"]: r for r in library.resolve_glossary("10", "pixiv")}
+    assert set(pixiv) == {"夏子", "黒猫"}
+    assert pixiv["夏子"]["target"] == "小夏"
+    provenance = pixiv["夏子"]["legacy"]
+    assert provenance["entity_id"] == name["entity_id"]
+    assert {key: provenance[key] for key in ("aliases", "readings", "forbidden")} == {
+        "aliases": ["なっちゃん"], "readings": ["なつこ"], "forbidden": ["夏小姐"],
+    }
+    assert {r["source"]: r["target"] for r in library.resolve_glossary("10", "fanbox")}["夏子"] == "夏夏"
+    assert [r["source"] for r in library.resolve_glossary("10")] == ["黒猫"]
+    assert importer.run("0")["glossary"]["unchanged"] == 3
+    assert _file_hashes(root) == original
+
+
+def test_entity_import_conflict_keeps_the_studio_manual_entry(tmp_path, library):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    _entity(root, "creator", "pixiv:10", "夏子", "旧译名")
+    manual = {"source": "夏子", "target": "人工审定", "scope": "creator", "creator_id": "10", "provider": "pixiv"}
+    library.set_glossary([manual])
+    importer = LegacyImporter(library, [root / "entities"])
+    preview = importer.preview("0")
+    assert preview["glossary"]["conflicts"] == 1
+    report = importer.run("0")
+    assert report["glossary"]["conflicts"] == 1
+    assert any("冲突" in issue["message"] for issue in report["warnings"])
+    assert library.get_glossary() == [manual]
