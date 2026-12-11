@@ -301,3 +301,32 @@ def test_cancelled_publication_discards_all_staged_files(tmp_path):
     assert not list(root.rglob(".write-*"))
     assert not list((root / "versions").glob("*.json"))
     assert lib.get_document(doc["id"])["current_version_id"] is None
+
+
+@pytest.mark.parametrize("has_previous", [False, True])
+def test_version_directory_fsync_failure_preserves_current(library, source, monkeypatch, has_previous):
+    import os
+    from studio.errors import StudioError
+
+    doc = library.ingest(source)
+    def publish(lines, previous):
+        return library.publish(doc["id"], doc["revision_id"], lines, expected_version_id=previous, producer="test")
+
+    previous = publish(["旧一", "旧二"], None)["id"] if has_previous else None
+    versions = library.data_dir / "library" / doc["id"] / "versions"
+    real_fsync = os.fsync
+    def fail_version_sync(fd):
+        if versions.exists() and os.path.samestat(os.fstat(fd), versions.stat()):
+            raise OSError("injected version directory sync failure")
+        real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_version_sync)
+        # The first attempt may leave the new immutable version on disk. Even a
+        # retry that finds that version must sync its directory before selecting it.
+        for _ in range(2):
+            with pytest.raises(StudioError):
+                publish(["新一", "新二"], previous)
+            assert library.get_document(doc["id"])["current_version_id"] == previous
+    new = publish(["新一", "新二"], previous)
+    assert library.get_document(doc["id"])["current_version_id"] == new["id"]

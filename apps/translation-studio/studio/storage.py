@@ -98,12 +98,16 @@ class _PreparedJSON:
         self.stack = stack
         self.parents = {}
         self.pending = {}
+        self.immutable_by_parent = {}
+
+    def parent_fd(self, directory):
+        if directory not in self.parents:
+            self.parents[directory] = self.stack.enter_context(_open_directory(directory, create=True))
+        return self.parents[directory]
 
     def write(self, path: Path, value: Any):
         data = canonical_json(value) + b"\n"
-        if path.parent not in self.parents:
-            self.parents[path.parent] = self.stack.enter_context(_open_directory(path.parent, create=True))
-        parent = self.parents[path.parent]
+        parent = self.parent_fd(path.parent)
         temporary = f".write-{uuid4().hex}"
         descriptor = _open_file(parent, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
 
@@ -121,6 +125,10 @@ class _PreparedJSON:
         self.pending[path] = parent, temporary
 
     def immutable(self, path: Path, value: dict):
+        # A previous failed directory fsync may have left an identical visible
+        # object. Re-sync its directory even when its bytes can be reused.
+        parent = self.parent_fd(path.parent)
+        self.immutable_by_parent.setdefault(parent, []).append(path)
         if path in self.pending:
             existing = read_json(path.parent / self.pending[path][1])
         else:
@@ -140,10 +148,17 @@ class _PreparedJSON:
                 continue
             if not stat.S_ISREG(mode):
                 raise ValidationError("工作台文件必须是普通文件。")
+        # An immutable object's directory entry must be durable before a
+        # published reference can select it. Sync once per object directory.
+        for parent, paths in self.immutable_by_parent.items():
+            for path in paths:
+                staged = self.pending.pop(path, None)
+                if staged is not None:
+                    os.replace(staged[1], path.name, src_dir_fd=parent, dst_dir_fd=parent)
+            os.fsync(parent)
         for path, (parent, temporary) in self.pending.items():
             os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
-        for directory in self.parents.values():
-            os.fsync(directory)
+            os.fsync(parent)
 
 
 @contextmanager
