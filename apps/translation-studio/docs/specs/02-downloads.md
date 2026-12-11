@@ -4,7 +4,7 @@
 连接器负责从授权的 Pixiv/Fanbox 读取作者作品并转换 `SourceInput`；worker 负责入库、逐篇进度和错误；UI 不接触会话凭据。
 
 ## 输入
-任务 kind=`download`，payload `{provider,creator_id,limit}`。provider 只能 pixiv/fanbox；creator_id 限安全标识符；limit 1..500，默认 20。Pixiv 使用 `PIXIV_REFRESH_TOKEN` 服务端换 access token；Fanbox 使用 `FANBOX_SESSION_ID`，固定 Origin/Referer。站点 URL 均为代码固定 host，用户不能传任意 URL。
+任务 kind=`download`，payload `{provider,creator_id,limit}`。provider 只能 pixiv/fanbox；creator_id 限安全标识符；limit 1..500，默认 20。Pixiv 使用 `STUDIO_PIXIV_REFRESH_TOKEN` 服务端换 access token；Fanbox 使用 `STUDIO_FANBOX_SESSION_ID`，固定 Origin/Referer。站点 URL 均为代码固定 host，用户不能传任意 URL。
 
 ## 行为
 分页枚举、遵守 limit；HTTP 超时；429/5xx 可重试；401/403 为 authentication_required，说明更新登录态，不绕过验证。逐篇抽取正文、标题、作者和远端 ID；Pixiv ruby 转可读文本；Fanbox text/article block 段落与 ruby，unsupported/无访问权限给明确失败/跳过原因。成功篇即时入库，部分失败不丢成功篇；摘要列出计数和失败 ID，不暴露正文。

@@ -1,0 +1,292 @@
+"""Decode the legacy workspace artifact format without importing its runtime."""
+
+import hashlib
+import json
+import re
+import unicodedata
+from collections import defaultdict, deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+
+from .errors import ValidationError
+from .qa import check_translation
+from .storage import digest_json
+
+_SHARD_NAME = re.compile(r"[A-Za-z0-9_-]+")
+_KINDS = {
+    "document-revision": "revision_id",
+    "candidate": "candidate_id",
+    "document-version": "version_id",
+    "evaluation": "evaluation_id",
+}
+
+
+def identify_shard(path: PurePosixPath) -> tuple[tuple[str, str, str], PurePosixPath, str] | None:
+    if len(path.parts) < 4:
+        return None
+    store = path.parents[3]
+    kind, provider, creator, _ = path.parts[-4:]
+    if (store.parts and store.name != "store") or provider not in ("pixiv", "fanbox"):
+        return None
+    if not _SHARD_NAME.fullmatch(creator) or not _SHARD_NAME.fullmatch(path.stem):
+        return None
+    if (kind in _KINDS and path.suffix == ".jsonl") or (kind == "refs" and path.suffix == ".json"):
+        return (provider, creator, path.stem), store, kind
+    return None
+
+
+def _require(condition: object, message: str) -> None:
+    if not condition:
+        raise ValidationError(message)
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    _require(len(result) == len(pairs), "JSON 含有重复字段。")
+    return result
+
+
+def _decode(line: str) -> dict:
+    value = json.loads(line, object_pairs_hook=_unique_fields)
+    _require(isinstance(value, dict), "旧工件必须为 JSON 对象。")
+    return value
+
+
+def _revision_source(record: dict, identity: tuple[str, str, str]) -> dict:
+    _require(record["schema_version"] == 1, "不支持的旧原文版本格式。")
+    source = record["source"]
+    _require(tuple(source[key] for key in ("provider", "creator_id", "source_id")) == identity,
+             "原文身份与文件路径不一致。")
+    _require(isinstance(source["url"], str) and source["url"], "缺少旧原文来源。")
+    metadata = record["metadata"]
+    _require(isinstance(metadata, dict), "旧原文元数据格式无效。")
+    body = []
+    kinds = set()
+    revision_id = record["revision_id"]
+    for index, segment in enumerate(record["segments"]):
+        text = segment["source_text"]
+        _require(isinstance(text, str) and text.strip(), "原文段落为空。")
+        source_hash = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+        _require(
+            segment["source_hash"] == source_hash
+            and segment["segment_id"] == f"{revision_id}:{index:06d}:{source_hash[:8]}"
+            and type(segment["ordinal"]) is int and segment["ordinal"] == index,
+            "原文段序或哈希校验失败。",
+        )
+        kind = segment["kind"]
+        if kind == "body":
+            _require(len(text.splitlines()) == 1, "旧原文正文段落包含多行。")
+            body.append(text)
+        else:
+            _require(kind.startswith("metadata.") and kind not in kinds and metadata.get(kind[9:]) == text,
+                     "原文元数据段落与原文不符。")
+            kinds.add(kind)
+    _require(body, "旧原文缺少正文。")
+    digest = digest_json({
+        "adapter_version": "source-adapter-v1", "segmentation_version": "nonempty-lines-v1",
+        "document_id": record["document_id"], "source": source, "metadata": metadata, "body": body,
+    })
+    _require(revision_id == f"rev_{digest}", "原文 ID 与内容不符。")
+    title = metadata.get("title")
+    return {
+        "provider": identity[0], "creator_id": identity[1], "source_id": identity[2],
+        "title": title if isinstance(title, str) and title.strip() else identity[2], "text": "\n".join(body),
+        "metadata": {**metadata, "source_url": source["url"], "legacy_revision_id": revision_id},
+    }
+
+
+def _candidate(record: dict, revision_segments: dict[str, dict]) -> dict:
+    _require(record["schema_version"] == 3 and record["normalization_version"] == 1, "不支持的旧候选格式。")
+    text = record["text"]
+    _require(isinstance(text, str) and text == unicodedata.normalize("NFC", text).rstrip(),
+             "旧候选译文格式无效。")
+    segment = revision_segments[record["revision_id"]][record["segment_id"]]
+    _require(record["source_hash"] == segment["source_hash"], "候选译文原文哈希不符。")
+    digest = digest_json({
+        "identity_version": "candidate-identity-v3",
+        **{key: record[key] for key in ("revision_id", "segment_id", "source_hash", "normalization_version")},
+        "normalized_text": text,
+    })
+    _require(record["candidate_id"] == f"cand_{digest}", "候选译文 ID 与内容不符。")
+    return record
+
+
+def _selection(candidate_id: str, revision_id: str, segment_id: str, candidates: dict[str, dict]) -> dict:
+    candidate = candidates.get(candidate_id)
+    _require(candidate and candidate["revision_id"] == revision_id and candidate["segment_id"] == segment_id,
+             "版本引用的候选译文缺失或原文段落不符。")
+    return candidate
+
+
+def _timestamp(value: str) -> str:
+    moment = datetime.fromisoformat(value)
+    _require(moment.tzinfo is not None, "旧版本缺少时区。")
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+def _version(record: dict, revisions: dict[str, dict], candidates: dict[str, dict], evaluations: dict[str, dict]) -> dict:
+    revision_id = record["revision_id"]
+    version_id = record["version_id"]
+    content = {key: value for key, value in record.items() if key != "version_id"}
+    _require(record["schema_version"] == 2 and version_id == f"version_{digest_json(content)[:40]}",
+             "旧译文版本格式或 ID 无效。")
+    _require(record["status"] in ("draft", "reviewed", "published"), "旧译文版本状态无效。")
+    parent = record["parent_version_id"]
+    _require(parent is None or (isinstance(parent, str) and re.fullmatch(r"version_[0-9a-f]{40}", parent)),
+             "旧译文父版本 ID 无效。")
+    _require(isinstance(record["decision"], dict), "旧版本生成决策无效。")
+    segments = revisions[revision_id]
+    selections, decisions = record["selections"], record["selection_decisions"]
+    _require(isinstance(selections, dict) and isinstance(decisions, dict)
+             and set(selections) == decisions.keys() == segments.keys(),
+             "旧版本原文段落与候选选择不一致。")
+    translations = []
+    metadata_translations = {}
+    for segment_id, segment in segments.items():
+        text = _selection(selections[segment_id], revision_id, segment_id, candidates)["text"]
+        decision = decisions[segment_id]
+        incumbent = decision["incumbent_candidate_id"]
+        if incumbent is not None:
+            _selection(incumbent, revision_id, segment_id, candidates)
+        evidence = decision["evaluation_ids"]
+        _require(isinstance(evidence, list), "候选评价引用格式无效。")
+        for evaluation_id in evidence:
+            if evaluation_id not in evaluations:
+                raise ValidationError("版本引用的候选评价缺失。")
+            _selection(evaluations[evaluation_id]["candidate_id"], revision_id, segment_id, candidates)
+        _require(text.strip(), "旧版本包含空译文。")
+        kind = segment["kind"]
+        if kind == "body":
+            _require(not any(flag["severity"] == "error" for flag in check_translation(segment["source_text"], text)),
+                     "旧版本正文段落结构无效。")
+            translations.append(text)
+        else:
+            metadata_translations[kind] = text
+    return {
+        "revision_id": revision_id, "parent_version_id": record["parent_version_id"],
+        "translations": translations, "created_at": _timestamp(record["created_at"]),
+        "legacy": {
+            "version_id": version_id, "document_id": record["document_id"], "revision_id": revision_id,
+            "parent_version_id": record["parent_version_id"], "status": record["status"],
+            "knowledge_snapshot_id": record["knowledge_snapshot_id"], "decision": record["decision"],
+            "selections": selections, "selection_decisions": decisions, "metadata_translations": metadata_translations,
+        },
+    }
+
+
+def _evaluation(record: dict) -> dict:
+    fields = {key: value for key, value in record.items() if key != "evaluation_id"}
+    _require(record["evaluation_id"] == f"eval_{digest_json(fields)[:16]}", "旧候选评价 ID 无效。")
+    return record
+
+
+@dataclass
+class WorkspaceHistory:
+    sources: dict[str, dict]
+    versions: dict[str, dict]
+    current: str | None
+    invalid_ref: bool
+
+
+def order_versions(versions: dict[str, dict]) -> list[dict]:
+    """Keep only versions whose full parent chain exists, in dependency order."""
+    children = defaultdict(list)
+    for version_id, version in versions.items():
+        children[version["parent_version_id"]].append(version_id)
+    ready = deque(sorted(children[None]))
+    ordered = []
+    while ready:
+        version_id = ready.popleft()
+        ordered.append(versions[version_id])
+        ready.extend(sorted(children[version_id]))
+    return ordered
+
+
+def read_workspace(
+    identity: tuple[str, str, str],
+    paths: dict[str, PurePosixPath],
+    read: Callable[[PurePosixPath], str],
+    error: Callable[[PurePosixPath, str], None],
+) -> WorkspaceHistory:
+    """Validate one workspace's shards and resolve its explicit current reference."""
+    doc_id = ":".join(identity)
+    schemas = {"document-revision": 1, "candidate": 3, "document-version": 2, "evaluation": 1}
+    artifacts: dict[str, dict[str, dict]] = {}
+    for kind, id_key in _KINDS.items():
+        records: dict[str, dict] = {}
+        seen: dict[str, dict] = {}
+        rejected: set[str] = set()
+        if kind in paths:
+            path = paths[kind]
+            try:
+                content = read(path)
+            except ValidationError as exc:
+                error(path, str(exc))
+                artifacts[kind] = records
+                continue
+            for line in content.split("\n"):
+                if not line.strip():
+                    continue
+                try:
+                    record = _decode(line)
+                    obj_id = record[id_key]
+                    _require(isinstance(obj_id, str), "旧工件 ID 格式无效。")
+                    if obj_id in seen and digest_json(seen[obj_id]) != digest_json(record):
+                        rejected.add(obj_id)
+                        raise ValidationError("同一旧工件 ID 对应不同内容。")
+                    seen[obj_id] = record
+                    _require((kind == "evaluation" or record["document_id"] == doc_id)
+                             and record["schema_version"] == schemas[kind], "旧工件身份或版本与分片不符。")
+                    records[obj_id] = record
+                except ValidationError as exc:
+                    error(path, str(exc))
+                except (KeyError, TypeError, ValueError, RecursionError):
+                    error(path, "旧工件 JSON 或字段格式无效。")
+        artifacts[kind] = {key: value for key, value in records.items() if key not in rejected}
+
+    sources: dict[str, dict] = {}
+    revision_segments: dict[str, dict] = {}
+    candidates: dict[str, dict] = {}
+    evaluations: dict[str, dict] = {}
+    versions: dict[str, dict] = {}
+
+    def add_records(kind: str, destination: dict, convert: Callable[[dict], object]) -> None:
+        for obj_id, record in artifacts[kind].items():
+            try:
+                destination[obj_id] = convert(record)
+            except ValidationError as exc:
+                error(paths[kind], str(exc))
+            except (KeyError, TypeError, ValueError, AttributeError, RecursionError, OverflowError):
+                error(paths[kind], "旧工件字段或引用无效。")
+
+    add_records("document-revision", sources, lambda record: _revision_source(record, identity))
+    for key in sources:
+        revision_segments[key] = {s["segment_id"]: s for s in artifacts["document-revision"][key]["segments"]}
+    add_records("candidate", candidates, lambda record: _candidate(record, revision_segments))
+    add_records("evaluation", evaluations, _evaluation)
+    add_records("document-version", versions, lambda record: _version(record, revision_segments, candidates, evaluations))
+
+    ordered = order_versions(versions)
+    if len(ordered) != len(versions):
+        error(paths["document-version"], "旧版本的父版本缺失或循环引用。")
+    versions = {version["legacy"]["version_id"]: version for version in ordered}
+
+    current, invalid_ref = None, False
+    if "refs" in paths:
+        path = paths["refs"]
+        try:
+            reference = _decode(read(path))
+            _require(reference["document_id"] == doc_id and reference["version_id"] in versions,
+                     "当前引用的身份不符，或所选版本缺失或不完整。")
+            ref_parent = reference.get("parent_version_id")
+            _require(ref_parent is None or ref_parent in versions, "当前引用的前一版本缺失。")
+            current = reference["version_id"]
+        except ValidationError as exc:
+            error(path, str(exc))
+            invalid_ref = True
+        except (KeyError, TypeError, ValueError, RecursionError):
+            error(path, "旧当前引用格式无效。")
+            invalid_ref = True
+    return WorkspaceHistory(sources, versions, current, invalid_ref)

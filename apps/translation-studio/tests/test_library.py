@@ -1,0 +1,194 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import re
+from threading import Barrier
+
+import pytest
+
+
+def test_ingest_has_stable_identity_and_round_trips(library, source):
+    from studio.library import Library
+
+    document = library.ingest(source)
+    assert library.ingest(source) == document
+    assert library.ingest({**source, "text": "最初の行。\n\n二番目の行。\n"}) == document
+    assert re.fullmatch(r"[0-9a-f]{64}", document["id"])
+    assert re.fullmatch(r"[0-9a-f]{64}", document["revision_id"])
+    restarted = Library(library.data_dir)
+    assert restarted.list_documents() == [document]
+    detail = restarted.get_document(document["id"])
+    assert detail["metadata"] == {"collection": "synthetic"}
+    assert detail["text"] == "最初の行。\n\n二番目の行。\n"
+    assert [(s["index"], s["source"], s["text"]) for s in detail["segments"]] == [
+        (0, "最初の行。", None),
+        (1, "二番目の行。", None),
+    ]
+
+
+@pytest.mark.parametrize("change", [{"metadata": {"edition": 2}}, {"text": "別の文。"}])
+def test_a_changed_source_is_stale_but_historical_version_is_readable(library, source, change):
+    from studio.errors import ConflictError
+
+    initial = library.ingest(source)
+    version = publish(library, initial)
+    updated = library.ingest({**source, **change})
+    assert updated["id"] == initial["id"]
+    assert updated["revision_id"] != initial["revision_id"]
+    assert updated["current_version_id"] == version["id"]
+    current = library.get_document(updated["id"])
+    assert current["stale"]
+    assert all(s["text"] is None for s in current["segments"])
+    history = library.get_document(updated["id"], version["id"])
+    assert [s["text"] for s in history["segments"]] == ["第一行。", "第二行。"]
+    assert history["revision_id"] == initial["revision_id"]
+    with pytest.raises(ConflictError):
+        library.restore(updated["id"], version["id"], version["id"])
+    with pytest.raises(ConflictError):
+        library.publish(updated["id"], initial["revision_id"], ["甲", "乙"],
+                        expected_version_id=version["id"], producer="api")
+
+
+def publish(library, document, *, translations=None, expected=None, producer="api"):
+    return library.publish(
+        document["id"], document["revision_id"], translations if translations is not None else ["第一行。", "第二行。"],
+        expected_version_id=expected, producer=producer,
+    )
+
+
+def test_publish_writes_immutable_complete_version_and_noop_reuses_it(library, source):
+    from studio.library import Library
+
+    doc = library.ingest(source)
+    version = publish(library, doc, translations=["日本語です", "第二行。"])
+    assert version["schema_version"] == 1
+    assert re.fullmatch(r"[0-9a-f]{64}", version["id"])
+    assert publish(library, doc, translations=["日本語です", "第二行。"], expected=version["id"]) == version
+    restarted = Library(library.data_dir)
+    detail = restarted.get_document(doc["id"])
+    assert detail["current_version_id"] == version["id"]
+    assert detail["segments"][0]["text"] == "日本語です"
+    assert any(flag["severity"] == "warning" for flag in detail["segments"][0]["flags"])
+    assert [v["id"] for v in detail["versions"]] == [version["id"]]
+    assert restarted.get_version(doc["id"], version["id"]) == version
+
+
+@pytest.mark.parametrize("translations", [[], ["只有一行"], ["有译文", "   "], ["分成\n两行", "译文"], ["甲", None],
+                                          {"1": "乙", "0": "甲"}])
+def test_incomplete_or_invalid_translation_cannot_publish(library, source, translations):
+    from studio.errors import ValidationError
+
+    doc = library.ingest(source)
+    with pytest.raises(ValidationError):
+        publish(library, doc, translations=translations)
+    current = library.get_document(doc["id"])
+    assert current["current_version_id"] is None
+    assert current["versions"] == []
+
+
+def test_stale_base_revision_cannot_publish(library, source):
+    from studio.errors import ConflictError
+
+    doc = library.ingest(source)
+    second = publish(library, doc)
+    with pytest.raises(ConflictError):
+        publish(library, doc, translations=["甲。", "乙。"])
+    assert library.get_document(doc["id"])["current_version_id"] == second["id"]
+
+
+def test_competing_compare_and_swap_commits_only_one_version(library, source):
+    from studio.errors import ConflictError
+    from studio.library import Library
+
+    doc = library.ingest(source)
+    start = Barrier(2)
+
+    def commit(first_line: str):
+        start.wait(timeout=5)
+        try:
+            return publish(Library(library.data_dir), doc, translations=[first_line, "乙。"])
+        except ConflictError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = list(pool.map(commit, ["甲。", "丙。"]))
+    winner, = [version for version in attempts if version]
+    current = library.get_document(doc["id"])
+    assert current["current_version_id"] == winner["id"]
+    assert [v["id"] for v in current["versions"]] == [winner["id"]]
+
+
+def test_edit_preserves_producer_and_restore_preserves_history(library, source):
+    doc = library.ingest(source)
+    first = publish(library, doc, producer={"executor": "api", "model": "synthetic"})
+    second = library.edit(doc["id"], 0, "修改。", first["id"])
+    assert second["parent_version_id"] == first["id"]
+    assert second["producer"] == first["producer"]
+    assert second["manual"] is True
+    assert second["translations"] == ["修改。", "第二行。"]
+    assert library.restore(doc["id"], first["id"], second["id"]) == first
+    current = library.get_document(doc["id"])
+    assert current["current_version_id"] == first["id"]
+    assert {v["id"] for v in current["versions"]} == {first["id"], second["id"]}
+
+
+@pytest.mark.parametrize("bad", ["../other", "/absolute", "a" * 63, "G" * 64, None])
+def test_paths_reject_malicious_or_malformed_ids(library, source, bad):
+    from studio.errors import ValidationError
+
+    document = library.ingest(source)
+    with pytest.raises(ValidationError):
+        library.get_document(bad)
+    with pytest.raises(ValidationError):
+        library.get_version(document["id"], bad)
+
+
+def test_glossary_scopes_author_override(library):
+    from studio.errors import ValidationError
+
+    global_rule = {"source": "猫", "target": "猫", "scope": "global"}
+    author_rule = {"source": "猫", "target": "小猫", "scope": "creator", "creator_id": "10"}
+    entries = [global_rule, author_rule]
+    assert library.set_glossary(entries) == entries
+    assert library.get_glossary() == entries
+    assert library.resolve_glossary("10") == [author_rule]
+    assert library.resolve_glossary("20") == [global_rule]
+    with pytest.raises(ValidationError):
+        library.set_glossary([global_rule, {**global_rule, "target": "咪"}])
+    assert library.get_glossary() == entries
+
+
+def test_settings_use_environment_without_exposing_secrets(tmp_path: Path, monkeypatch):
+    from studio.config import Settings
+    from studio.errors import ValidationError
+
+    monkeypatch.setenv("STUDIO_DATA_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("STUDIO_IMPORT_ROOTS", '["' + str(tmp_path / "legacy") + '"]')
+    monkeypatch.setenv("STUDIO_LLM_API_KEY", "fake-llm-secret")
+    monkeypatch.setenv("STUDIO_ACCESS_TOKEN", "fake-user-secret")
+    monkeypatch.setenv("STUDIO_LLM_MODEL", "synthetic-model")
+    settings = Settings.from_env()
+    assert settings.import_roots == [tmp_path / "legacy"]
+    assert settings.llm_base_url == "https://openrouter.ai/api/v1"
+    assert settings.llm_model == "synthetic-model"
+    assert settings.llm_api_key == "fake-llm-secret"
+    assert settings.access_token == "fake-user-secret"
+    assert "fake-" not in repr(settings)
+    with pytest.raises(ValidationError):
+        Settings(data_dir=tmp_path / "legacy" / "inside", import_roots=[tmp_path / "legacy"])
+    with pytest.raises(ValidationError):
+        Settings(data_dir=tmp_path, import_roots=[tmp_path / "legacy"])
+
+
+def test_worktree_location_does_not_make_an_old_data_root_writable(tmp_path: Path):
+    from studio.config import Settings
+    from studio.errors import ValidationError
+
+    legacy = tmp_path / "other-checkout" / "tasks" / "translation" / "data"
+    with pytest.raises(ValidationError):
+        Settings(data_dir=legacy / "descendant")
+
+
+def test_publish_preserves_the_translation_indentation(library, source):
+    doc = library.ingest(source)
+    version = publish(library, doc, translations=["　第一行。", " 第二行。"])
+    assert version["translations"] == ["　第一行。", " 第二行。"]

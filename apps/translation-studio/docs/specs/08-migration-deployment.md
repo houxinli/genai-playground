@@ -3,11 +3,11 @@
 ## 只读迁移
 允许根由 `STUDIO_IMPORT_ROOTS` 配置，UI 请求 root_id+relative_path。resolve 后必须仍在 root 内，拒绝 symlink 文件/目录和路径穿越；限制文件数量 10000、单文件 20 MiB。新数据根不得与导入根重叠。
 
-`LegacyImporter(library, roots).preview(root_id,relative_path='')->dict`、`run(...,progress=None,cancelled=None)->dict`。报告 `{id?,files,documents,versions,skipped,errors,warnings}`；errors 逐文件说明，不静默跳过。preview 不写库/报告，不读 credential 文件内容。
+`LegacyImporter(library, roots).preview(root_id,relative_path='')->dict`、`run(...,progress=None,cancelled=None)->dict`。报告 `{id?,files,documents,versions,skipped,errors,warnings}`；errors 逐文件说明，不静默跳过。preview 不写库/报告，不读 credential 文件内容。 report.assets 记录已读取文件的根内相对路径与 SHA256。
 
 支持：
 1. 源 TXT + YAML frontmatter（使用 safe_load，正文非空），依据 metadata 中 pixiv novel_id/user_id、fanbox id/creatorId、规范 document_id；无外部身份时 local + 路径稳定 source_id。可导入单文件或目录。
-2. 原有 `workspaces/*/store/document-revision/<provider>/<creator>/<source>.jsonl`、`candidate/...`、`document-version/...` 与 `refs/.../*.json`。以 current ref 指定 version 的 revision/selections/candidate 关系重建，不猜最新目录。校验所有引用/段哈希；缺失/冲突报告，禁止部分发布。保留所有可解析历史版本及 legacy ID/provenance；current 指向明确版本。重复 workspace 同 document 同版本去重，不同 current 报冲突。
+2. 原有 `workspaces/*/store/document-revision/<provider>/<creator>/<source>.jsonl`、`candidate/...`、`document-version/...` 与 `refs/.../*.json`。以 current ref 指定 version 的 revision/selections/candidate 关系重建，不猜最新目录。校验所有引用/段哈希；缺失/冲突报告，禁止部分发布。保留所有可解析历史版本及 legacy ID/provenance；current 指向明确版本。重复 workspace 同 document 同版本去重，不同 current 报冲突。 正文段按旧 ordinal 顺序迁入。旧标题、简介、系列名和标签的译文保存于各版本的 legacy.metadata_translations，并保留旧版本、候选及审计决定的标识。
 3. `_bilingual`/`_fixed` 等文件无可靠段对齐时仅报告“未自动选中”，不猜质量或覆盖 current；原件保留。旧 TSV/job/annotate/study 作为源资产报告，暂不自动转换为新的业务结果。
 
 导入按篇事务边界；中止不回滚已导入篇，再运行幂等。保留源路径相对标识及 SHA256；旧目录绝不删除/重命名/移动；API 不提供清空旧数据按钮。大库先 preview，用户选择范围后 run；本次开发只对合成 fixture 运行迁移验证。
