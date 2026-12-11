@@ -8,10 +8,10 @@
 支持：
 1. 源 TXT + YAML frontmatter（使用 safe_load，正文非空），依据 metadata 中 pixiv novel_id/user_id、fanbox id/creatorId、规范 document_id；无外部身份时 local + 路径稳定 source_id。可导入单文件或目录。
 2. 原有 `workspaces/*/store/document-revision/<provider>/<creator>/<source>.jsonl`、`candidate/...`、`document-version/...` 与 `refs/.../*.json`。以 current ref 指定 version 的 revision/selections/candidate 关系重建，不猜最新目录。校验所有引用/段哈希；缺失/冲突报告，禁止部分发布。保留所有可解析历史版本及 legacy ID/provenance；current 指向明确版本。重复 workspace 同 document 同版本去重，不同 current 报冲突。 补齐旧 current 引用后可重放导入。临时选择的旧原文随明确引用修正；如工作台已有独立导入的原文，则保留该原文并按实际 revision 标示译文是否过期。已存在的工作台 current 继续保留。 正文段按旧 ordinal 顺序迁入。旧标题、简介、系列名和标签的译文保存于各版本的 legacy.metadata_translations，并保留旧版本、候选及审计决定的标识。
-3. `_bilingual`/`_fixed` 等文件无可靠段对齐时仅报告“未自动选中”，不猜质量或覆盖 current；原件保留。旧 TSV/job/annotate/study 作为源资产报告，暂不自动转换为新的业务结果。
+3. 旧渲染目录和带`.zh`、`.bilingual`、`.study`、`_fixed` 等标记的派生产物作为资产记录。旧 TSV、任务、陪读版本及其独立引用也原样保留，在报告中标记为未自动转换。翻译的当前引用仅来自翻译通道。
 4. 读取旧实体库 `entities/<scope>/<key>.jsonl`。只将 approved/locked 的全局及作者条目合并到工作台术语；作者的旧 provider:creator 键隔离到相应来源。保留旧实体标识、别名、读音和禁用译名。候选条目及 provider/series/document 作用域记录于报告。译名和旧来源元数据完全相同的条目重复导入会去重，同一作用域的冲突保留工作台已有规则；报告 glossary 字段记录新增、相同、冲突及跳过的数量。
 
-导入按篇事务边界；中止不回滚已导入篇，再运行幂等。保留源路径相对标识及 SHA256；旧目录绝不删除/重命名/移动；API 不提供清空旧数据按钮。大库先 preview，用户选择范围后 run；本次开发只对合成 fixture 运行迁移验证。
+导入按篇事务边界；中止不回滚已导入篇，再运行幂等。保留源路径相对标识及 SHA256；旧目录绝不删除/重命名/移动；API 不提供清空旧数据按钮。大库先 preview，用户选择范围后 run；自动测试和写入型迁移验证均使用合成样本。可选的真实旧库预检只显示汇总，保持新旧数据目录无写入。
 
 ## 运行
 新项目 README 包含 Python venv 安装、env.example、服务与 worker 命令、make studio-* 统一入口。生产依赖 FastAPI、uvicorn、httpx、PyYAML 和 APSW，测试使用 pytest；不继承整仓库 Conda/GPU 环境。安装 requirements.txt 时一并安装 APSW wheel，其 SQLite 支持以禁止跟随符号链接的标志打开队列。CLI `serve,worker,demo`，demo 仅写新根并明确 synthetic。

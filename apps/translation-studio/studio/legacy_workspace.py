@@ -15,6 +15,7 @@ from .qa import check_translation
 from .storage import digest_json
 
 _SHARD_NAME = re.compile(r"[A-Za-z0-9_-]+")
+_ANNOTATION_REASONS = {"annotate_priority_pass", "no_passing_annotation"}
 _KINDS = {
     "document-revision": "revision_id",
     "candidate": "candidate_id",
@@ -32,7 +33,7 @@ def identify_shard(path: PurePosixPath) -> tuple[tuple[str, str, str], PurePosix
         return None
     if not _SHARD_NAME.fullmatch(creator) or not _SHARD_NAME.fullmatch(path.stem):
         return None
-    if (kind in _KINDS and path.suffix == ".jsonl") or (kind == "refs" and path.suffix == ".json"):
+    if (kind in _KINDS and path.suffix == ".jsonl") or (kind in {"refs", "refs-annotate"} and path.suffix == ".json"):
         return (provider, creator, path.stem), store, kind
     return None
 
@@ -204,11 +205,34 @@ def order_versions(versions: dict[str, dict]) -> list[dict]:
     return ordered
 
 
+def _ancestry(records: dict[str, dict], seeds: list[str | None], blocked: set[str]) -> set[str]:
+    seen = set()
+    for version_id in seeds:
+        while isinstance(version_id, str) and version_id in records and version_id not in seen and version_id not in blocked:
+            seen.add(version_id)
+            version_id = records[version_id].get("parent_version_id")
+    return seen
+
+
+def _annotation_versions(records: dict[str, dict], annotated: str | None, translated: str | None) -> set[str]:
+    explicit = []
+    for version_id, version in records.items():
+        decisions = version.get("selection_decisions")
+        if isinstance(decisions, dict) and any(
+            decision.get("reason_code") in _ANNOTATION_REASONS for decision in decisions.values()
+            if isinstance(decision, dict) and isinstance(decision.get("reason_code"), str)
+        ):
+            explicit.append(version_id)
+    translation_chain = _ancestry(records, [translated], set())
+    return _ancestry(records, [annotated, *explicit], translation_chain) | set(explicit)
+
+
 def read_workspace(
     identity: tuple[str, str, str],
     paths: dict[str, PurePosixPath],
     read: Callable[[PurePosixPath], str],
     error: Callable[[PurePosixPath, str], None],
+    warning: Callable[[PurePosixPath, str], None],
 ) -> WorkspaceHistory:
     """Validate one workspace's shards and resolve its explicit current reference."""
     doc_id = ":".join(identity)
@@ -266,6 +290,31 @@ def read_workspace(
         revision_segments[key] = {s["segment_id"]: s for s in artifacts["document-revision"][key]["segments"]}
     add_records("candidate", candidates, lambda record: _candidate(record, revision_segments))
     add_records("evaluation", evaluations, _evaluation)
+
+    def read_reference(kind: str) -> dict:
+        path = paths[kind]
+        try:
+            reference = _decode(read(path))
+            _require(reference["document_id"] == doc_id and isinstance(reference["version_id"], str),
+                     "旧当前引用与作品身份不符。")
+            return reference
+        except ValidationError as exc:
+            error(path, str(exc))
+        except (KeyError, TypeError, ValueError, RecursionError):
+            error(path, "旧当前引用格式无效。")
+        return {}
+
+    reference = read_reference("refs") if "refs" in paths else {}
+    annotated = {}
+    if "refs-annotate" in paths:
+        annotated = read_reference("refs-annotate")
+        warning(paths["refs-annotate"], "旧陪读引用已记录，未导入为译文版本。")
+
+    records = artifacts["document-version"]
+    skipped = _annotation_versions(records, annotated.get("version_id"), reference.get("version_id"))
+    if skipped:
+        warning(paths["document-version"], f"已保留 {len(skipped)} 个旧陪读版本，未导入为译文。")
+        artifacts["document-version"] = {key: value for key, value in records.items() if key not in skipped}
     add_records("document-version", versions, lambda record: _version(record, revision_segments, candidates, evaluations))
 
     ordered = order_versions(versions)
@@ -273,22 +322,19 @@ def read_workspace(
         error(paths["document-version"], "旧版本的父版本缺失或循环引用。")
     versions = {version["legacy"]["version_id"]: version for version in ordered}
 
-    current, invalid_ref = None, False
-    if "refs" in paths:
-        path = paths["refs"]
-        try:
-            reference = _decode(read(path))
-            _require(reference["document_id"] == doc_id and reference["version_id"] in versions,
-                     "当前引用的身份不符，或所选版本缺失或不完整。")
-            ref_parent = reference.get("parent_version_id")
-            _require(ref_parent is None or ref_parent in versions, "当前引用的前一版本缺失。")
-            current = reference["version_id"]
-        except ValidationError as exc:
-            error(path, str(exc))
+    current = None
+    invalid_ref = "refs" in paths and not reference
+    if reference:
+        selected = reference["version_id"]
+        parent = reference.get("parent_version_id")
+        if selected not in versions:
+            error(paths["refs"], "当前引用所选版本缺失或不完整。")
             invalid_ref = True
-        except (KeyError, TypeError, ValueError, RecursionError):
-            error(path, "旧当前引用格式无效。")
+        elif parent is not None and (not isinstance(parent, str) or parent not in versions):
+            error(paths["refs"], "当前引用的前一版本缺失。")
             invalid_ref = True
+        else:
+            current = selected
     return WorkspaceHistory(sources, versions, current, invalid_ref)
 
 _ENTITY_LEVELS = {"global", "provider", "creator", "series", "document"}

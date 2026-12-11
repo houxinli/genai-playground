@@ -216,6 +216,11 @@ class Library:
                 documents.append(self._with_current(summary, current))
         return sorted(documents, key=lambda document: (document["updated_at"], document["id"]), reverse=True)
 
+    def get_summary(self, document_id: str) -> dict:
+        directory = self._directory(document_id)
+        current = self._current(directory)
+        return self._with_current(self._summary(directory), current)
+
     def get_version(self, document_id: str, version_id: str) -> dict:
         directory = self._directory(document_id)
         try:

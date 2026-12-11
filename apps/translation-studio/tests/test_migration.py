@@ -11,21 +11,22 @@ def _digest(value: object) -> str:
 
 
 def _write(store: Path, kind: str, records: list[dict]) -> Path:
-    suffix = ".json" if kind == "refs" else ".jsonl"
+    suffix = ".json" if kind in {"refs", "refs-annotate"} else ".jsonl"
     path = store / kind / "pixiv" / "10" / f"20{suffix}"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
     return path
 
 
-def _revision(body: list[str]) -> dict:
+def _revision(body: list[str], *, include_metadata_segments: bool = True) -> dict:
     source = {"provider": "pixiv", "creator_id": "10", "source_id": "20", "url": "https://example.invalid/20"}
     metadata = {"title": "小さな話", "caption": "短い例。"}
     core = {"document_id": "pixiv:10:20", "source": source, "metadata": metadata}
     rev = "rev_" + _digest({
         **core, "body": body, "adapter_version": "source-adapter-v1", "segmentation_version": "nonempty-lines-v1",
     })
-    lines = [("metadata.title", "小さな話"), ("metadata.caption", "短い例。"), *[("body", line) for line in body]]
+    lines = [("metadata.title", "小さな話"), ("metadata.caption", "短い例。")] if include_metadata_segments else []
+    lines.extend(("body", line) for line in body)
     segments = []
     for index, (kind, line) in enumerate(lines):
         source_hash = hashlib.sha256(line.encode("utf-8")).hexdigest()
@@ -521,3 +522,68 @@ def test_legacy_entity_provenance_conflicts_avoid_arbitrary_source_order(tmp_pat
     assert importer.run("0", "copy-a")["glossary"]["unchanged"] == 1
     assert importer.run("0", "copy-b")["glossary"]["conflicts"] == 1
     assert library.get_glossary() == [rule]
+
+
+def test_rendered_txt_is_preserved_as_asset_without_parsing_as_source(tmp_path, library):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    _workspace(root)
+    rendered = root / "workspaces" / "pixiv-10" / "rendered"
+    rendered.mkdir()
+    for path in (rendered / "other.txt", root / "20.zh.txt", root / "20.bilingual.txt", root / "20.study.txt"):
+        path.write_text("---\nThis rendered output intentionally has no complete YAML header.", encoding="utf-8")
+    before = _file_hashes(root)
+    importer = LegacyImporter(library, [root])
+    for report in (importer.preview("0"), importer.run("0")):
+        assert report["documents"] == 1
+        assert report["versions"] == 3
+        assert report["errors"] == []
+        assert {asset["path"]: asset["sha256"] for asset in report["assets"]} == before
+    assert len(library.list_documents()) == 1
+    assert _file_hashes(root) == before
+
+
+@pytest.mark.parametrize("with_metadata", [False, True])
+def test_annotation_channel_is_recorded_without_converting_versions(tmp_path, library, with_metadata):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    store = root / "workspaces" / "pixiv-10" / "store"
+    revision = _revision(["春です。"], include_metadata_segments=with_metadata)
+    translation, translation_candidates = _version(
+        revision, (["一个故事", "简短范例。"] if with_metadata else []) + ["春天到了。"],
+        "2026-01-01T00:00:00Z", None,
+    )
+    body = {**revision, "segments": [segment for segment in revision["segments"] if segment["kind"] == "body"]}
+    annotation_parent, old_candidate = _version(body, ["春（はる）です。"], "2026-01-02T00:00:00Z", None)
+    annotation_head, new_candidate = _version(
+        body, ["春（はる）ですよ。"], "2026-01-03T00:00:00Z", annotation_parent["version_id"],
+    )
+    annotation_head.pop("version_id")
+    for decision in annotation_head["selection_decisions"].values():
+        decision["reason_code"] = "annotate_priority_pass"
+    annotation_head["version_id"] = "version_" + _digest(annotation_head)[:40]
+    _write(store, "document-revision", [revision])
+    _write(store, "candidate", translation_candidates + old_candidate + new_candidate)
+    _write(store, "document-version", [translation, annotation_parent, annotation_head])
+    _write(store, "refs", [{"document_id": "pixiv:10:20", "version_id": translation["version_id"]}])
+    refs = store / "refs-annotate" / "pixiv" / "10"
+    refs.mkdir(parents=True)
+    (refs / "20.json").write_text(json.dumps({
+        "document_id": "pixiv:10:20", "version_id": annotation_head["version_id"],
+        "parent_version_id": annotation_parent["version_id"],
+    }), encoding="utf-8")
+    before = _file_hashes(root)
+    importer = LegacyImporter(library, [root])
+    for report in (importer.preview("0"), importer.run("0")):
+        assert report["errors"] == []
+        assert report["documents"] == 1
+        assert report["versions"] == 1
+        assert any("/refs-annotate/" in issue["path"] for issue in report["warnings"])
+        assert {asset["path"]: asset["sha256"] for asset in report["assets"]} == before
+    document, = library.list_documents()
+    current = library.get_document(document["id"])
+    assert [segment["text"] for segment in current["segments"]] == ["春天到了。"]
+    assert len(current["versions"]) == 1
+    assert _file_hashes(root) == before

@@ -1,0 +1,40 @@
+name: translation-studio
+x-studio: &studio
+  build: .
+  image: translation-studio:local
+  env_file: ${STUDIO_ENV_FILE:-.env}
+  environment:
+    STUDIO_DATA_DIR: /data
+  volumes:
+    - studio-data:/data
+    - type: bind
+      source: ${STUDIO_LEGACY_DIR:-./deploy}
+      target: /legacy
+      read_only: true
+      bind:
+        create_host_path: false
+  restart: unless-stopped
+  stop_grace_period: 70s
+
+services:
+  api:
+    <<: *studio
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8765}:8765"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8765/health', timeout=2).status == 200"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    <<: *studio
+    command: ["worker"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; assert b'worker' in Path('/proc/1/cmdline').read_bytes().split(bytes([0]))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  studio-data:

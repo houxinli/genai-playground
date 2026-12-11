@@ -28,6 +28,7 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: Path("var/studio"))
     import_roots: list[Path] = field(default_factory=list)
     access_token: str = field(default="", repr=False)
+    trusted_hosts: list[str] = field(default_factory=list)
     llm_base_url: str = DEFAULT_LLM_BASE_URL
     llm_model: str = ""
     llm_api_key: str = field(default="", repr=False)
@@ -47,6 +48,10 @@ class Settings:
         except (OSError, RuntimeError, TypeError, ValueError):
             raise ValidationError("工作台或导入根目录配置无效。") from None
 
+    def require_access_token(self) -> None:
+        if not self.access_token or any(not 33 <= ord(char) <= 126 for char in self.access_token):
+            raise ValueError("请设置 STUDIO_ACCESS_TOKEN（仅使用可打印 ASCII，无空白）。")
+
     @classmethod
     def from_env(cls) -> "Settings":
         """Load the service's settings from STUDIO_* environment variables."""
@@ -60,6 +65,9 @@ class Settings:
             data_dir=Path(os.environ.get("STUDIO_DATA_DIR", "var/studio")),
             import_roots=[Path(root) for root in roots],
             access_token=os.environ.get("STUDIO_ACCESS_TOKEN", ""),
+            trusted_hosts=[
+                host.strip() for host in os.environ.get("STUDIO_TRUSTED_HOSTS", "").split(",") if host.strip()
+            ],
             llm_base_url=os.environ.get("STUDIO_LLM_BASE_URL", DEFAULT_LLM_BASE_URL),
             llm_model=os.environ.get("STUDIO_LLM_MODEL", ""),
             llm_api_key=os.environ.get("STUDIO_LLM_API_KEY", ""),

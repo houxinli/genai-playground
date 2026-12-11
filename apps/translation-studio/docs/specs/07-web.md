@@ -15,8 +15,11 @@
 - GET/PUT `/glossary`（PUT `{items:[...]}`）。
 - GET/POST `/jobs`（POST `{kind,payload,idempotency_key?}`），GET `/jobs/{id}`, GET `/jobs/{id}/events`, POST `/jobs/{id}/cancel`, POST `/jobs/{id}/retry`。
 - GET `/import-roots`，POST `/imports/preview` `{root_id,relative_path}`，POST `/imports` 同 body（返回 import job）；GET `/imports` 历史报告。
+- GET `/imports/{report_id}` 提供完整迁移报告，历史列表提供计数和报告 ID。
 - GET `/packages`，GET `/packages/{id}/download`，GET `/uploads`。
 - GET `/api/v1/config` flags：`llm_configured,drive_configured,pixiv_configured,fanbox_configured,model`，不返回 base URL/password/token/绝对路径。
+
+作品库、迁移记录和产物列表支持 offset 和 limit，并返回 total。作品详情按段落分页，qa_only 筛选有 QA 提示的段落，version_offset 分页读取历史。已授权的 OpenAPI 位于 /api/v1/openapi.json。
 
 ## 权限
 默认本地绑定 127.0.0.1；所有 `/api/v1` 路由要求 `STUDIO_ACCESS_TOKEN` Bearer（启动时强制配置，不提供默认值）。UI 登录框输入访问密钥，只存 sessionStorage，可退出；静态壳可公开，业务接口和文件下载均鉴权。下载通过 fetch blob+Bearer，不把 token 放 URL。无跨域 CORS 默认开放，无凭据 cookie；trusted hosts 可配置；Cache-Control:no-store 与 noindex。生产必须 TLS，paperbridge 只反代本应用，无自作主张共享会话。

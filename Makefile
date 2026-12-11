@@ -119,6 +119,33 @@ fanbox-browser-script:
 	@echo "  - 单篇下载: tasks/translation/scripts/fanbox_browser_snippet.js"
 	@echo "用法: 打开已登录 Fanbox 页面 -> F12 Console -> 粘贴脚本 -> 执行对应函数"
 
+# 独立翻译工作台
+STUDIO_DIR := apps/translation-studio
+STUDIO_BOOTSTRAP_PY ?= python3
+STUDIO_PY ?= .venv/bin/python
+STUDIO_HOST ?= 127.0.0.1
+STUDIO_PORT ?= 8765
+
+.PHONY: studio-install studio-serve studio-worker studio-demo studio-test
+
+studio-install:
+	$(STUDIO_BOOTSTRAP_PY) -c 'import sys; sys.exit("Studio requires Python 3.11 or newer") if sys.version_info < (3, 11) else None'
+	cd $(STUDIO_DIR) && $(STUDIO_BOOTSTRAP_PY) -m venv .venv
+	cd $(STUDIO_DIR) && $(STUDIO_PY) -m pip install -r requirements-dev.txt -e .
+
+studio-serve:
+	cd $(STUDIO_DIR) && set -a && { [ ! -f .env ] || source .env; } && $(STUDIO_PY) -m studio serve --host "$(STUDIO_HOST)" --port "$(STUDIO_PORT)"
+
+studio-worker:
+	cd $(STUDIO_DIR) && set -a && { [ ! -f .env ] || source .env; } && $(STUDIO_PY) -m studio worker $(ARGS)
+
+studio-demo:
+	cd $(STUDIO_DIR) && $(STUDIO_PY) -m studio demo
+
+studio-test:
+	cd $(STUDIO_DIR) && $(STUDIO_PY) -m pytest -q
+	cd $(STUDIO_DIR) && npm test
+
 # 翻译任务管理
 .PHONY: translate translate-bg translate-start translate-start-fg translate-start-bg translate-batch translate-batch-smart translate-batch-bg translate-stop translate-status translate-logs translate-logs-follow translate-attach monitor-translation
 

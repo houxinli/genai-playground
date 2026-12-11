@@ -12,7 +12,7 @@ from uuid import uuid4
 import yaml
 
 from .config import validate_disjoint_paths
-from .errors import ValidationError
+from .errors import NotFoundError, ValidationError
 from .legacy_paths import inventory, open_root, read_legacy_file, relative_selection
 from .legacy_workspace import identify_shard, is_entity_shard, order_versions, read_entities, read_workspace
 from .library import Library
@@ -26,7 +26,7 @@ _CREDENTIAL = re.compile(
     r"(^|[\s._-])(credentials?|secrets?|tokens?|cookies?|passwords?|oauth|sessions?|apikeys?|api[_-]keys?)([\s._-]|$)",
     re.IGNORECASE,
 )
-_DERIVED = re.compile(r"(?:^|[_-])(bilingual|fixed|study|annotat(?:e|ion)|zh)(?:$|[_-])", re.IGNORECASE)
+_DERIVED = re.compile(r"(?:^|[._-])(bilingual|fixed|study|annotat(?:e|ion)|zh)(?:$|[._-])", re.IGNORECASE)
 _EXTERNAL_ID = re.compile(r"[A-Za-z0-9_-]+")
 _LEGACY_DOC = re.compile(r"(pixiv|fanbox|local):([A-Za-z0-9_-]+):([A-Za-z0-9_-]+)")
 _REPORT_ID = re.compile(r"[0-9a-f]{32}")
@@ -116,7 +116,7 @@ def _txt_source(content: str, root: Path, path: PurePosixPath) -> dict:
 
 def _unconverted_asset(path: PurePosixPath) -> bool:
     stem = path.name.removesuffix(path.suffix)
-    return path.suffix.lower() in {".tsv", ".jsonl"} or any(
+    return path.suffix.lower() in {".tsv", ".jsonl"} or "rendered" in path.parts[:-1] or any(
         _DERIVED.search(part) for part in (*path.parts[:-1], stem)
     ) or (path.suffix.lower() == ".json" and any(part in {"jobs", "job"} for part in path.parts[:-1]))
 
@@ -179,6 +179,14 @@ class LegacyImporter:
         """Import a document at a time and save its report in the Studio data root."""
         return self._process(root_id, relative_path, persist=True, progress=progress, cancelled=cancelled)
 
+    def get_report(self, report_id: str) -> dict:
+        if _REPORT_ID.fullmatch(report_id) is None:
+            raise ValidationError("导入报告 ID 格式无效。")
+        try:
+            return read_json(self._reports_dir / f"{report_id}.json")
+        except FileNotFoundError:
+            raise NotFoundError("找不到导入报告。") from None
+
     def list_reports(self) -> list[dict]:
         return sorted(
             (read_json(path) for path in self._reports_dir.glob("*.json") if _REPORT_ID.fullmatch(path.stem)),
@@ -195,7 +203,7 @@ class LegacyImporter:
         for paths in stores.values():
             if cancelled():
                 return False
-            history = read_workspace(identity, paths, read, report.error)
+            history = read_workspace(identity, paths, read, report.error, report.warning)
             sources.update(history.sources)
             versions.update(history.versions)
             if history.current:
@@ -203,7 +211,8 @@ class LegacyImporter:
             invalid_ref |= history.invalid_ref
         first_path = next(path for paths in stores.values() for path in paths.values())
         if not sources:
-            report.error(first_path, "没有可导入的旧原文版本。")
+            if any(set(paths) != {"refs-annotate"} for paths in stores.values()):
+                report.error(first_path, "没有可导入的旧原文版本。")
             return False
         if len(refs) > 1:
             for paths in refs.values():

@@ -9,6 +9,12 @@ description = "Personal translation and review workspace"
 requires-python = ">=3.11"
 dynamic = ["dependencies"]
 
+[project.scripts]
+studio = "studio.__main__:main"
+
+[tool.setuptools.package-data]
+studio = ["web/*.html", "web/*.css", "web/*.js"]
+
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 

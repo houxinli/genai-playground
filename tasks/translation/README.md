@@ -1,5 +1,7 @@
 # Translation Task
 
+新的 Web 工作台见 [Translation Studio](../../apps/translation-studio/README.md)。本页介绍保留运行的旧 CLI 与脚本。
+
 当前生产流水线分为 3 段：`下载 -> 翻译 -> 修复/清理`，支持 Pixiv 和 Fanbox 两条下载链路。
 下一代 workspace/candidate/version/API+Agent 目标架构尚未切入生产，见
 [`docs/system-design.md`](docs/system-design.md)。

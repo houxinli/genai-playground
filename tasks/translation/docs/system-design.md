@@ -1,5 +1,7 @@
 # Translation System Design
 
+[Translation Studio](../../../apps/translation-studio/README.md) 是独立应用，运行、只读迁移和模型接入采用 [Studio 模块规范](../../../apps/translation-studio/docs/specs/00-architecture.md)。本文记录原翻译管线的架构与演进。
+
 > 状态：分阶段实施中。DocumentRevision/Segment、业务 Schema、fixture/golden、source adapter、
 > bilingual shadow renderer、legacy candidate import、translate task export/result import、
 > candidate deterministic QA、Sharded Artifact Store(#54)、DocumentVersion v2 + 保守选择策略(#50)

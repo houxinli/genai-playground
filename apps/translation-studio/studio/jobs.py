@@ -135,6 +135,11 @@ class JobQueue:
             self._event(db, identity, "任务已排队。")
             return _decode(self._row(db, identity))
 
+    def find_idempotent(self, key: str) -> dict | None:
+        with self._connection() as db:
+            row = db.execute("SELECT * FROM jobs WHERE idem=?", (key,)).fetchone()
+            return _decode(row) if row is not None else None
+
     def list_jobs(self, limit=100):
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValidationError("任务数量限制无效。")

@@ -1,6 +1,6 @@
 # GenAI Playground
 
-本仓库包含多个任务子项目。当前最常用的是 `tasks/translation`（Pixiv/Fanbox 下载 + 日中翻译 + 修复清理）。其他子项目：`tasks/ytmusic`、`tasks/sunday-movies`、`tasks/fitness`（自由文本健身日志解析 + 力量进展曲线，见 [`tasks/fitness/README.md`](tasks/fitness/README.md)）。
+本仓库包含多个任务子项目。[Translation Studio](apps/translation-studio/README.md) 提供独立的日中翻译 Web 工作台。旧管线位于 `tasks/translation`（Pixiv/Fanbox 下载 + 日中翻译 + 修复清理）。其他子项目：`tasks/ytmusic`、`tasks/sunday-movies`、`tasks/fitness`（自由文本健身日志解析 + 力量进展曲线，见 [`tasks/fitness/README.md`](tasks/fitness/README.md)）。
 
 新 agent / 新对话建议先读：
 
@@ -39,7 +39,7 @@ genai-playground/
         └── scripts/
 ```
 
-## 快速开始（翻译管线）
+## 快速开始（旧翻译管线）
 
 先准备环境：
 
