@@ -587,3 +587,84 @@ def test_annotation_channel_is_recorded_without_converting_versions(tmp_path, li
     assert [segment["text"] for segment in current["segments"]] == ["春天到了。"]
     assert len(current["versions"]) == 1
     assert _file_hashes(root) == before
+
+
+@pytest.mark.parametrize("change", ["manual", "targeted"])
+def test_derived_body_keeps_only_same_revision_translated_metadata(tmp_path, library, change):
+    import httpx
+    from studio.config import Settings
+    from studio.migration import LegacyImporter
+    from studio.packaging import PackageService
+    from studio.translation import TranslationService
+
+    root = tmp_path / "legacy"
+    _workspace(root)
+    LegacyImporter(library, [root]).run("0")
+    doc, = library.list_documents()
+    did, original = doc["id"], doc["current_version_id"]
+    if change == "manual":
+        child = library.edit(did, 1, "改译。", original)
+    else:
+        config = Settings(data_dir=library.data_dir, llm_model="test", llm_api_key="test")
+        def respond(_request):
+            return httpx.Response(200, json={"choices": [{"message": {"content": "改译。"}}]})
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            child = TranslationService(config, library, client).translate(
+                did, segment_indices=[1], checkpoint_path=library.data_dir / "checkpoint.json",
+                progress=lambda *_: None, cancelled=lambda: False,
+            )
+
+    def rendered():
+        service = PackageService(library, library.data_dir)
+        package = service.build([did], "zh", "txt", "合成")
+        return service.package_path(package["id"]).read_text()
+
+    content = rendered()
+    assert "一个故事" in content and "改译。" in content
+    assert child["translated_metadata"]["version_id"] == original
+    assert "legacy" not in child and child["parent_version_id"] == original
+    if change == "manual":
+        assert child["manual_segment_index"] == 1
+    else:
+        assert child["producer"]["segment_indices"] == [1]
+    fresh = library.ingest({"provider": "pixiv", "creator_id": "10", "source_id": "20",
+                            "title": "新标题", "text": "新原文。"})
+    library.publish(did, fresh["revision_id"], ["另一段。"], expected_version_id=child["id"], producer="agent")
+    content = rendered()
+    assert "新标题" in content and "一个故事" not in content
+
+
+def test_from_previous_release_edited_version_uses_its_same_revision_ancestor_title(library, tmp_path):
+    from studio.migration import LegacyImporter
+    from studio.packaging import PackageService
+    from studio.storage import atomic_write_json
+
+    root = tmp_path / "legacy"
+    _workspace(root)
+    LegacyImporter(library, [root]).run("0")
+    doc, = library.list_documents()
+    parent = library.get_version(doc["id"], doc["current_version_id"])
+    fields = ("schema_version", "document_id", "revision_id", "producer", "glossary_snapshot", "qa")
+    core = {key: parent[key] for key in fields} | {
+        "parent_version_id": parent["id"], "manual": True, "translations": ["人工旧版。", "花开了。"],
+    }
+    old = core | {"id": _digest(core), "created_at": "2026-02-02T00:00:00Z"}
+    directory = library.data_dir / "library" / doc["id"]
+    atomic_write_json(directory / "versions" / (old["id"] + ".json"), old)
+    library.restore(doc["id"], old["id"], parent["id"])
+    packages = PackageService(library, library.data_dir)
+    packaged = packages.build([doc["id"]], "zh", "txt", "合成")
+    content = packages.package_path(packaged["id"]).read_text()
+    assert "一个故事" in content and "人工旧版。" in content
+    assert library.get_version(doc["id"], old["id"]) == old
+
+
+@pytest.mark.parametrize("bad_id", [None, "0-"])
+def test_direct_importer_rejects_invalid_root_ids(tmp_path, library, bad_id):
+    from studio.errors import ValidationError
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    root.mkdir()
+    with pytest.raises(ValidationError):
+        LegacyImporter(library, [root]).preview(bad_id)

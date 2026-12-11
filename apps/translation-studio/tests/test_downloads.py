@@ -100,3 +100,24 @@ def test_forged_next_page(tmp_path):
 
     with pytest.raises(ConnectorError):
         list(client(tmp_path, handler).fetch("fanbox", "example", 3))
+
+
+@pytest.mark.parametrize("last,expected", [
+    ({"type": "codeBlock", "text": "<ruby>literal</ruby>"}, "开头\n<ruby>literal</ruby>"),
+    ({"type": "unknown", "text": "private-marker"}, None),
+    ({"type": "unknown", "children": [{"label": "private-marker"}]}, None),
+])
+def test_fanbox_complete_article_or_visible_failure(tmp_path, last, expected):
+    def handler(req):
+        if req.url.path == "/post.listCreator":
+            return httpx.Response(200, json={"body": {"items": [{"id": 1}]}})
+        return httpx.Response(200, json={"body": {"id": 1, "creatorId": "example", "type": "article",
+            "title": "合成", "body": {"blocks": [{"type": "p", "text": "开头"}, last]}}})
+
+    adapter = client(tmp_path, handler)
+    docs = list(adapter.fetch("fanbox", "example", 1))
+    assert [doc["text"] for doc in docs] == ([] if expected is None else [expected])
+    if expected is None:
+        issue, = adapter.failures
+        assert issue["source_id"] == "1" and "不支持" in issue["reason"]
+        assert "private-marker" not in issue["reason"]

@@ -262,6 +262,8 @@ class TranslationService:
             "usage": state["usage"],
             "cost": "unknown",
         }
+        if segment_indices is not None:
+            producer["segment_indices"] = indices
         return self.library.publish(
             document_id,
             binding["revision_id"],

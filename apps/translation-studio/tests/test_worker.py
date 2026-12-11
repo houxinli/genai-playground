@@ -3,6 +3,7 @@ import hashlib
 import httpx
 
 from studio.config import Settings
+from studio.migration import LegacyImporter
 from studio.worker import Worker
 
 
@@ -52,7 +53,8 @@ def test_import_translate_package_upload(tmp_path):
         assert done["status"] == "succeeded", done["error"]
         return done["result"]
 
-    job("import", {"root_id": "0", "relative_path": "chapter.txt"})
+    root_entry, = LegacyImporter(worker.library, cfg.import_roots).list_roots()
+    job("import", {"root_id": root_entry["id"], "relative_path": "chapter.txt"})
     (doc,) = worker.library.list_documents()
     job("translate", {"document_id": doc["id"], "base_version_id": None, "revision_id": doc["revision_id"]})
     pkg = job("package", {"document_ids": [doc["id"]], "format": "txt", "variant": "zh", "title": "合成"})
@@ -198,3 +200,23 @@ def test_waiting_for_document_lock_keeps_queue_available(tmp_path, monkeypatch):
         for future in unrelated:
             future.result()
         assert running.result() and q.get(translating["id"])["status"] == "succeeded"
+
+
+def test_pre_binding_persisted_import_never_guesses_root_on_retry(tmp_path):
+    import apsw
+
+    root = tmp_path / "legacy"
+    root.mkdir()
+    (root / "story.txt").write_text("原定目录无法确定。")
+    worker = Worker(Settings(data_dir=tmp_path / "studio", import_roots=[root]))
+    bound, = LegacyImporter(worker.library, [root]).list_roots()
+    queued = worker.queue.enqueue("import", {"root_id": bound["id"]})
+    with apsw.Connection(str(worker.settings.data_dir / "runtime.sqlite3")) as db:
+        db.execute("UPDATE jobs SET payload=? WHERE id=?", ('{"root_id":"0"}', queued["id"]))
+    for attempt in range(2):
+        if attempt:
+            worker.queue.retry(queued["id"])
+        assert worker.run_once()
+        done = worker.queue.get(queued["id"])
+        assert done["status"] == "failed" and "预检" in done["error"]
+        assert worker.library.list_documents() == []

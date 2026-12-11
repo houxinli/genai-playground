@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     error TEXT, result TEXT, cancel_requested INTEGER DEFAULT 0,
     lease_owner TEXT, lease_until REAL, idem TEXT UNIQUE, losses INTEGER DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS jobs_page ON jobs(created_at,id);
 CREATE INDEX IF NOT EXISTS jobs_next ON jobs(status,created_at);
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY, job_id TEXT NOT NULL, created_at TEXT NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL
@@ -141,13 +142,23 @@ class JobQueue:
             return _decode(row) if row is not None else None
 
     def list_jobs(self, limit=100):
+        return self.job_page(limit)["items"]
+
+    def job_page(self, limit: int = 100, cursor: str | None = None) -> dict:
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValidationError("任务数量限制无效。")
         with self._connection() as db:
-            return [
-                _decode(row)
-                for row in db.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))
-            ]
+            query = "SELECT * FROM jobs"
+            params = []
+            if cursor is not None:
+                anchor = db.execute("SELECT created_at FROM jobs WHERE id=?", (require_id(cursor),)).fetchone()
+                if anchor is None:
+                    raise ValidationError("任务分页游标无效。")
+                query += " WHERE (created_at,id) < (?,?)"
+                params.extend((anchor["created_at"], cursor))
+            rows = list(db.execute(query + " ORDER BY created_at DESC,id DESC LIMIT ?", (*params, limit + 1)))
+        return {"items": [_decode(row) for row in rows[:limit]],
+                "next_cursor": rows[limit - 1]["id"] if len(rows) > limit else None}
 
     def get(self, job_id):
         with self._connection() as db:

@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from .downloads import DownloadClient
 from .drive import DriveClient
 from .errors import ConflictError, StudioError
+from .job_inputs import validate_payload
 from .jobs import JobQueue
 from .library import Library
 from .migration import LegacyImporter
@@ -86,9 +87,11 @@ class Worker:
         kind, payload = job["kind"], job["payload"]
         root, job_id = self.settings.data_dir, job["id"]
         if kind == "import":
+            validate_payload(kind, payload)
             importer = LegacyImporter(self.library, self.settings.import_roots, commit_guard=guard)
             report = importer.run(**payload, progress=progress, cancelled=cancelled)
-            return {k: report[k] for k in ("id", "files", "documents", "versions", "skipped")}
+            result = {k: report[k] for k in ("id", "files", "documents", "versions", "skipped")}
+            return result | {"error_count": len(report["errors"])}
         if kind == "translate":
             svc = TranslationService(self.settings, self.library, self.client, commit_guard=guard)
             args = {k: v for k, v in payload.items() if k != "executor"}

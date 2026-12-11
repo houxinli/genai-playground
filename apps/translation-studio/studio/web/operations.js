@@ -5,7 +5,11 @@ import { badge, button, empty, feedback, field, h, input, linkButton, loading, p
 
 const shortId = (value) => value?.slice(0, 10) || "—";
 const jobLink = (job, label) => h("a", { href: "#/jobs/" + job.id, class: "work-link" }, label);
-const jobState = (job) => badge(job.cancel_requested && job.status === "running" ? "取消中" : statusLabel(job.status), job.status);
+function jobState(job) {
+  if (job.kind === "import" && job.result?.error_count > 0) return badge("导入有错误", "stale");
+  const label = job.cancel_requested && job.status === "running" ? "取消中" : statusLabel(job.status);
+  return badge(label, job.status);
+}
 const jobName = (job) => jobKinds[job.kind] || "任务";
 
 export async function showDashboard(context) {
@@ -55,7 +59,8 @@ function jobResult(job) {
   if (job.kind === "package") return h("div", { class: "actions" }, linkButton("查看打包产物", "#/packages"));
   if (job.kind === "import") return h("div", { class: "stack" },
     h("p", {}, "处理 " + result.files + " 个文件 · " + result.documents + " 篇作品 · " + result.versions + " 个版本"),
-    linkButton("查看迁移报告", "#/imports"));
+    result.error_count != null && feedback(result.error_count + " 个错误", result.error_count ? "error" : "info"),
+    linkButton("查看迁移报告", "#/imports/" + result.id));
   if (job.kind === "upload") return h("div", { class: "stack" },
     h("p", {}, "上传已完成 · " + result.name), linkButton("查看 Drive 收据", "#/packages"));
   return h("div", { class: "stack" },
@@ -68,10 +73,12 @@ export async function showJobs(context, identity) {
   const content = h("div", { class: "jobs-layout" });
   const state = h("div", { class: "inline-status", "aria-live": "polite" });
   let fingerprint = "";
+  const cursors = context.jobCursors || [null];
   let eventOffset = 0;
   let timer;
   let busy = false;
   let mutating = false;
+  let pendingPage;
   const eventLimit = 40;
 
   context.root.replaceChildren(
@@ -84,7 +91,7 @@ export async function showJobs(context, identity) {
     if (context.active()) timer = window.setTimeout(() => update(), 2_500);
   }
 
-  async function update(force = false) {
+  async function update(force = false, target = cursors) {
     if (!context.active() || busy || mutating) return;
     if (!force && document.hidden) {
       planNext();
@@ -93,17 +100,19 @@ export async function showJobs(context, identity) {
     busy = true;
     window.clearTimeout(timer);
     try {
-      const jobs = await context.api("jobs");
+      const cursor = target.at(-1);
+      const jobs = await context.api("jobs?limit=40" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
       const [job, events] = identity ? await Promise.all([
         context.api("jobs/" + identity),
         context.api("jobs/" + identity + "/events?offset=" + eventOffset + "&limit=" + eventLimit),
       ]) : [null, { items: [], total: 0 }];
       if (!context.active()) return;
       state.replaceChildren();
-      const visibleState = JSON.stringify([jobs.items, job, events]);
+      if (target !== cursors) cursors.splice(0, cursors.length, ...target);
+      const visibleState = JSON.stringify([jobs, job, events]);
       if (force || visibleState !== fingerprint) {
         fingerprint = visibleState;
-        draw(jobs.items, job, events);
+        draw(jobs, job, events);
       }
     } catch (error) {
       if (context.active() && error.name !== "AbortError") {
@@ -112,7 +121,13 @@ export async function showJobs(context, identity) {
       }
     } finally {
       busy = false;
-      planNext();
+      if (pendingPage) {
+        const next = pendingPage;
+        pendingPage = null;
+        update(true, next);
+      } else {
+        planNext();
+      }
     }
   }
 
@@ -132,7 +147,15 @@ export async function showJobs(context, identity) {
     });
   }
 
-  function draw(jobs, job, events) {
+  function turnPage(next) {
+    if (mutating) return;
+    const target = next ? [...cursors, next] : cursors.slice(0, -1);
+    if (busy) pendingPage = target;
+    else update(true, target);
+  }
+
+  function draw(page, job, events) {
+    const jobs = page.items;
     const queue = jobs.length ? h("ul", { class: "queue-list" },
       jobs.map((item) => h("li", { class: item.id === identity ? "active" : "" },
         h("a", { href: "#/jobs/" + item.id, "aria-current": item.id === identity ? "true" : null },
@@ -169,7 +192,13 @@ export async function showJobs(context, identity) {
               update(true);
             }, "quiet-button")))
         : h("p", { class: "quiet" }, "任务还没有执行日志。")));
-    content.replaceChildren(panel("最近任务", queue, identity ? linkButton("返回队列", "#/jobs", "quiet-button") : null),
+    const pagination = h("nav", { class: "pager", "aria-label": "任务分页" },
+      h("span", { class: "quiet" }, "第 " + cursors.length + " 页"),
+      h("div", { class: "actions" },
+        button("上一页", () => turnPage(null), "quiet-button", { disabled: cursors.length === 1 }),
+        button("下一页", () => turnPage(page.next_cursor), "quiet-button", { disabled: !page.next_cursor })));
+    content.replaceChildren(panel("任务队列", h("div", {}, queue,
+      (cursors.length > 1 || page.next_cursor) && pagination), identity ? linkButton("返回队列", "#/jobs", "quiet-button") : null),
       ...[details].filter(Boolean));
   }
 
@@ -206,30 +235,36 @@ function localSourceForm(context) {
   const file = input({ type: "file", accept: ".txt,.json,text/plain,application/json" });
   const fileStatus = h("div", { "aria-live": "polite" });
   let metadata = {};
+  const metadataView = h("div");
+  let parsing = false;
   file.addEventListener("change", async () => {
+    const entry = file.files[0];
+    if (!entry || parsing) return;
+    parsing = true;
+    const controls = [file, title, creator, identity, provider, text, form.querySelector("button")];
+    for (const control of controls) control.disabled = true;
+    fileStatus.replaceChildren(loading());
     try {
-      const entry = file.files[0];
       const content = await readTextFile(entry);
-      if (entry.name.toLowerCase().endsWith(".json")) {
-        const data = parseJSON(content);
-        if (!data || typeof data.text !== "string") throw new Error("JSON 需要包含作品原文 text 字段。");
-        title.value = typeof data.title === "string" ? data.title : "";
-        creator.value = typeof data.creator_id === "string" ? data.creator_id : "local";
-        identity.value = typeof data.source_id === "string" ? data.source_id : "";
-        provider.value = Object.hasOwn(providers, data.provider) ? data.provider : "local";
-        text.value = data.text;
-        metadata = data.metadata ?? {};
-      } else {
-        text.value = content;
-        title.value = entry.name.replace(/\.txt$/i, "").slice(0, 500);
-        identity.value = "";
-        creator.value = "local";
-        provider.value = "local";
-        metadata = {};
-      }
+      const data = entry.name.toLowerCase().endsWith(".json") ? parseJSON(content)
+        : await context.api("imports/parse-txt", { method: "POST", body: { filename: entry.name, text: content } });
+      if (!context.active()) return;
+      if (!data || typeof data.text !== "string") throw new Error("文件需要包含作品原文 text 字段。");
+      title.value = typeof data.title === "string" ? data.title : "";
+      creator.value = typeof data.creator_id === "string" ? data.creator_id : "local";
+      identity.value = typeof data.source_id === "string" ? data.source_id : "";
+      provider.value = Object.hasOwn(providers, data.provider) ? data.provider : "local";
+      text.value = data.text;
+      metadata = data.metadata ?? {};
+      metadataView.replaceChildren(...(Object.keys(metadata).length ? [
+        h("details", {}, h("summary", {}, "原文元数据"), h("pre", { class: "source-metadata" }, JSON.stringify(metadata, null, 2))),
+      ] : []));
       fileStatus.replaceChildren(feedback("已载入文件，可先检查表单，再写入作品库。", "success"));
     } catch (error) {
-      fileStatus.replaceChildren(feedback(error.message, "error"));
+      if (context.active()) fileStatus.replaceChildren(feedback(error.message, "error"));
+    } finally {
+      parsing = false;
+      for (const control of controls) control.disabled = false;
     }
   });
   const form = h("form", { class: "stack" },
@@ -237,8 +272,9 @@ function localSourceForm(context) {
     field("作品标题", title),
     h("div", { class: "form-grid" }, field("来源", provider), field("作者 ID", creator)),
     field("作品 ID", identity, "留空则生成新作品 ID。更新已有作品时，使用相同来源、作者和作品 ID。"),
-    field("原文", text));
+    field("原文", text), metadataView);
   return submit(form, "保存到作品库", async () => {
+    if (parsing) throw new Error("正在读取文件，请稍候。");
     identity.value ||= crypto.randomUUID();
     const work = await context.api("documents", { method: "POST", body: {
       provider: provider.value, creator_id: creator.value, source_id: identity.value,
@@ -271,18 +307,25 @@ function downloadForm(context) {
   });
 }
 
-export async function showImports(context) {
+export async function showImports(context, reportId) {
+  if (reportId) {
+    const report = await context.api("imports/" + reportId);
+    if (context.active()) context.root.replaceChildren(
+      pageTitle("迁移报告", report.relative_path || "整个导入目录", [], ["返回导入", "#/imports"]), reportView(report));
+    return;
+  }
   const [roots, history] = await Promise.all([context.api("import-roots"), allPages(context.api, "imports")]);
   if (!context.active()) return;
   const previewRegion = h("div", { class: "stack preview-region", "aria-live": "polite" });
   let previewSequence = 0;
-  const root = select(roots.items.map((entry) => [entry.id, entry.label]), roots.items[0]?.id, { name: "root_id" });
+  const available = roots.items.filter((entry) => entry.id);
+  const root = select(available.map((entry) => [entry.id, entry.label]), available[0]?.id, { name: "root_id" });
   const path = input({ name: "relative_path", placeholder: "留空则选择整个导入目录", maxlength: 4096 });
   for (const control of [root, path]) control.addEventListener("input", () => {
     previewSequence += 1;
     previewRegion.replaceChildren();
   });
-  const migration = roots.items.length ? h("div", { class: "stack" },
+  const migration = available.length ? h("div", { class: "stack" },
     submit(h("form", { class: "stack" },
       field("导入目录", root), field("根目录内的相对路径", path)), "预检导入", async () => {
       const request = ++previewSequence;
@@ -302,7 +345,7 @@ export async function showImports(context) {
             control.disabled = false;
           }
         }), "primary"));
-    }), previewRegion) : empty("未配置导入目录", "服务端可配置 STUDIO_IMPORT_ROOTS。也可直接上传文件或粘贴原文。");
+    }), previewRegion) : empty("没有可读取的导入目录", "请检查服务端 STUDIO_IMPORT_ROOTS。也可直接上传文件或粘贴原文。");
 
   const historyRegion = h("div");
   function drawHistory(offset) {

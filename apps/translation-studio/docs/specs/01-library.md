@@ -12,6 +12,7 @@
 - `Library.list_documents() -> list[dict]`；`get_document(document_id, version_id=None) -> dict`。
 - `Library.publish(document_id, revision_id, translations, *, expected_version_id, producer, glossary_snapshot=None) -> dict`：严格覆盖检查 + per-document flock + CAS。
 - `Library.edit(document_id, index, text, expected_version_id) -> dict`：基于 current 完整复制，仅改指定段，保留当前 producer 来源与 manual 标记。
+- 人工修订在子版本中记录 `manual_segment_index`。子版本的 `translated_metadata` 为 null 或 `{version_id,values}`，指向最初提供标题、简介等译文的工作台版本。只从同一原文 revision 的父版本继承，旧候选选择保存在原导入版本。
 - `Library.restore(document_id, version_id, expected_version_id) -> dict`：仅同最新 revision 版本允许恢复；旧 revision 返回冲突。
 - `Library.get_glossary() -> list[dict]`；`set_glossary(entries, *, expected_revision_id=None) -> list[dict]`：entry `{source,target,scope,creator_id?,provider?,legacy?}`，scope=global/creator。作者条目可指定 provider；同一 scope/provider/creator_id/source 组合必须唯一。
 - `Library.resolve_glossary(creator_id, provider=None) -> list[dict]`：匹配 provider 的作者规则优先于不指定 provider 的作者规则，其次为全局规则。省略 provider 时只使用全局及不指定 provider 的作者规则。任务冻结解析后的条目。

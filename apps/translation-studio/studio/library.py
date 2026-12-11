@@ -93,7 +93,7 @@ def _version_core(
     glossary_snapshot: list[dict] | None,
     parent: str | None,
     *,
-    manual: bool = False,
+    manual_segment_index: int | None = None,
     legacy: dict | None = None,
 ) -> dict:
     if not isinstance(translations, list) or len(translations) != len(revision["segments"]):
@@ -119,8 +119,8 @@ def _version_core(
         "glossary_snapshot": glossary_snapshot if glossary_snapshot is not None else [],
         "qa": qa,
     }
-    if manual:
-        data["manual"] = True
+    if manual_segment_index is not None:
+        data.update(manual=True, manual_segment_index=manual_segment_index)
     if legacy is not None:
         data["legacy"] = legacy
     return json.loads(canonical_json(data))
@@ -228,6 +228,20 @@ class Library:
         except FileNotFoundError:
             raise NotFoundError("找不到译文版本。") from None
 
+    def translated_metadata(self, version: dict) -> dict | None:
+        """Resolve titles and captions from this version or its same-revision history."""
+        revision_id = version["revision_id"]
+        while version["revision_id"] == revision_id:
+            if "translated_metadata" in version:
+                return version["translated_metadata"]
+            if "legacy" in version:
+                values = version["legacy"].get("metadata_translations")
+                return {"version_id": version["id"], "values": values} if values else None
+            if not version["parent_version_id"]:
+                break
+            version = self.get_version(version["document_id"], version["parent_version_id"])
+        return None
+
     def get_document(self, document_id: str, version_id: str | None = None) -> dict:
         """Return segments from the selected version's own revision or the latest source."""
         directory = self._directory(document_id)
@@ -287,12 +301,19 @@ class Library:
 
     def _publish(
         self, directory: Path, revision: dict, translations: list[str], expected_version_id: str | None,
-        producer: str | dict, glossary_snapshot: list[dict] | None, *, manual: bool = False, commit_guard=nullcontext,
+        producer: str | dict, glossary_snapshot: list[dict] | None, *, manual_segment_index: int | None = None,
+        commit_guard=nullcontext,
     ) -> dict:
-        core = _version_core(revision, translations, producer, glossary_snapshot, expected_version_id, manual=manual)
+        core = _version_core(revision, translations, producer, glossary_snapshot, expected_version_id,
+                             manual_segment_index=manual_segment_index)
+        core["translated_metadata"] = None
         if expected_version_id:
             previous = self.get_version(revision["document_id"], expected_version_id)
+            if previous["revision_id"] == revision["id"]:
+                core["translated_metadata"] = self.translated_metadata(previous)
             repeated = {**core, "parent_version_id": previous["parent_version_id"]}
+            if "translated_metadata" not in previous and repeated["translated_metadata"] is None:
+                repeated.pop("translated_metadata")
             if digest_json(repeated) == expected_version_id:
                 return previous
         with json_batch(commit_guard) as batch:
@@ -339,7 +360,7 @@ class Library:
             revision = self._revision(directory, summary["revision_id"])
             return self._publish(
                 directory, revision, translations, expected_version_id,
-                previous["producer"], previous["glossary_snapshot"], manual=True,
+                previous["producer"], previous["glossary_snapshot"], manual_segment_index=index,
             )
 
     def restore(self, document_id: str, version_id: str, expected_version_id: str | None) -> dict:

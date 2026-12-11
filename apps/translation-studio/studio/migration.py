@@ -1,10 +1,11 @@
 """Preview and import legacy assets without changing the configured source roots."""
 
 import hashlib
+import os
 import re
 from collections import defaultdict
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
@@ -89,11 +90,12 @@ def _nested_id(metadata: dict, key: str) -> str | None:
     return _external(value.get("id")) if isinstance(value, dict) else None
 
 
-def _txt_source(content: str, root: Path, path: PurePosixPath) -> dict:
+def parse_txt_source(content: str, filename: str, *, local_id: str = "") -> dict:
+    """Decode a downloader TXT or produce editable fields for a plain TXT."""
     metadata, text = _parse_txt(content)
     title = metadata.get("title")
     if not isinstance(title, str) or not title.strip():
-        title = path.stem
+        title = PurePosixPath(filename).stem[:500]
     canonical = _LEGACY_DOC.fullmatch(str(metadata.get("document_id", "")))
     novel = _external(metadata.get("novel_id"))
     author = _external(metadata.get("user_id")) or _nested_id(metadata, "author")
@@ -107,7 +109,7 @@ def _txt_source(content: str, root: Path, path: PurePosixPath) -> dict:
         provider, creator_id, source_id = "fanbox", creator, post
     else:
         provider, creator_id = "local", "local"
-        source_id = digest_json([str(root.resolve()), path.as_posix()])
+        source_id = local_id
     return {
         "provider": provider, "creator_id": creator_id, "source_id": source_id,
         "title": title, "metadata": metadata, "text": text,
@@ -158,15 +160,42 @@ class LegacyImporter:
         self._commit_guard = commit_guard or nullcontext
         self._reports_dir = library.data_dir / "imports"
 
-    def _root(self, root_id: str) -> Path:
-        if not isinstance(root_id, str) or re.fullmatch(r"[0-9]{1,10}", root_id) is None:
+    @staticmethod
+    def _binding(index: str, root: Path, descriptor: int) -> str:
+        identity = os.fstat(descriptor)
+        digest = digest_json([str(root.resolve()), identity.st_dev, identity.st_ino])
+        return f"{index}-{digest}"
+
+    def list_roots(self) -> list[dict]:
+        items = []
+        for index, root in enumerate(self.roots):
+            label = f"导入目录 {index + 1}"
+            try:
+                with open_root(root) as descriptor:
+                    bound = self._binding(str(index), root, descriptor)
+            except ValidationError:
+                items.append({"id": None, "label": label + "（不可读取）"})
+            else:
+                items.append({"id": bound, "label": label})
+        return items
+
+    @contextmanager
+    def _open_selection(self, root_id: str):
+        if not isinstance(root_id, str):
             raise ValidationError("导入根目录 ID 格式无效。")
-        index = int(root_id)
-        if index >= len(self.roots):
+        index, separator, _ = root_id.partition("-")
+        if not re.fullmatch(r"[0-9]{1,10}", index) or int(index) >= len(self.roots):
             raise ValidationError("导入根目录不存在。")
-        root = self.roots[index]
+        root = self.roots[int(index)]
         validate_disjoint_paths(self.library.data_dir, [root])
-        return root
+        with open_root(root) as descriptor:
+            if separator and self._binding(index, root, descriptor) != root_id:
+                raise ValidationError("导入目录配置已改变，请重新选择并预检。")
+            yield root, descriptor
+
+    def validate_selection(self, root_id: str) -> None:
+        with self._open_selection(root_id):
+            pass
 
     def preview(self, root_id: str, relative_path: str = "") -> dict:
         """Examine a selected import scope without changing the Studio library."""
@@ -247,10 +276,9 @@ class LegacyImporter:
         self, root_id: str, relative_path: str, *, persist: bool, progress: Progress | None = None,
         cancelled: Cancelled | None = None,
     ) -> dict:
-        root = self._root(root_id)
         selected = relative_selection(relative_path)
         has_cancelled = cancelled or (lambda: False)
-        with open_root(root) as descriptor:
+        with self._open_selection(root_id) as (root, descriptor):
             found = inventory(descriptor, selected)
             report = _Report(root_id, selected, len(found))
 
@@ -305,7 +333,8 @@ class LegacyImporter:
                 if has_cancelled():
                     break
                 try:
-                    source = _txt_source(read_text(path), root, path)
+                    local_id = digest_json([str(root.resolve()), path.as_posix()])
+                    source = parse_txt_source(read_text(path), path.name, local_id=local_id)
                     identity = tuple(source[key] for key in ("provider", "creator_id", "source_id"))
                     if identity in documents:
                         report.warning(path, "已有同一作品的导入资料，保留已选原文。")

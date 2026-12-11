@@ -370,6 +370,7 @@ strong { font-weight: 700; }
 .event-list time { color: var(--muted); }
 .event-pager { margin-top: .5rem; }
 
+.source-metadata { white-space: pre-wrap; overflow-wrap: anywhere; }
 .report-view, .preview-region:not(:empty) { padding: .7rem; border: 1px solid var(--line); border-radius: 7px; background: #f7f8f2; }
 .preview-region .report-view { padding: 0; border: 0; }
 .fact-list { display: flex; flex-wrap: wrap; gap: .75rem 1.1rem; }

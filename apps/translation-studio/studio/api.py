@@ -16,14 +16,15 @@ from starlette.concurrency import iterate_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .api_boundary import APIBoundary
-from .api_models import AgentResult, GlossaryInput, ImportSelection, JobInput, SegmentEdit, SourceInput, VersionRestore
+from .api_models import (AgentResult, GlossaryInput, ImportSelection, JobInput, SegmentEdit,
+                         SourceInput, TxtUpload, VersionRestore)
 from .config import Settings
 from .drive import list_uploads
 from .errors import ConflictError, NotFoundError, StudioError, ValidationError
 from .job_inputs import validate_payload
 from .jobs import JobQueue
 from .library import Library
-from .migration import LegacyImporter
+from .migration import LegacyImporter, parse_txt_source
 from .package_files import open_binary
 from .packaging import PackageService
 from .storage import digest_json
@@ -143,9 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         elif kind == "upload":
             packages.get_package(payload["package_id"])
         elif kind == "import":
-            root_id = payload["root_id"]
-            if len(root_id) > 10 or int(root_id) >= len(settings.import_roots):
-                raise ValidationError("导入根目录不存在。")
+            legacy.validate_selection(payload["root_id"])
         return payload
 
     def detail(
@@ -244,8 +243,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return glossary_snapshot(library.set_glossary(items, expected_revision_id=glossary.expected_revision_id))
 
     @router.get("/jobs")
-    def jobs(limit: Limit = 100) -> dict:
-        return {"items": queue.list_jobs(limit)}
+    def jobs(limit: Limit = 100, cursor: str | None = None) -> dict:
+        return queue.job_page(limit, cursor)
 
     @router.post("/jobs", status_code=202)
     def create_job(job: JobInput) -> dict:
@@ -272,7 +271,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/import-roots")
     def import_roots() -> dict:
-        return {"items": [{"id": str(i), "label": f"导入目录 {i + 1}"} for i, _ in enumerate(settings.import_roots)]}
+        return {"items": legacy.list_roots()}
+
+    @router.post("/imports/parse-txt")
+    def preview_txt(upload: TxtUpload) -> dict:
+        return parse_txt_source(upload.text, upload.filename)
 
     @router.post("/imports/preview")
     def preview_import(selection: ImportSelection) -> dict:

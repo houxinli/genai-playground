@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .legacy_paths import MAX_FILE_BYTES
+from .job_inputs import BOUND_ROOT_PATTERN
 
 ObjectID = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Provider = Literal["local", "pixiv", "fanbox"]
@@ -64,5 +65,10 @@ class JobInput(Input):
 
 
 class ImportSelection(Input):
-    root_id: str = Field(pattern=r"^[0-9]{1,10}$")
+    root_id: str = Field(pattern=BOUND_ROOT_PATTERN)
     relative_path: str = Field(default="", max_length=4096)
+
+
+class TxtUpload(Input):
+    filename: str = Field(min_length=1, max_length=500)
+    text: str = Field(min_length=1, max_length=MAX_FILE_BYTES)

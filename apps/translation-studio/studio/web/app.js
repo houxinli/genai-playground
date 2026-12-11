@@ -36,6 +36,7 @@ let toastTimer = null;
 let content = null;
 let navItems = [];
 const selection = new Map();
+const jobCursors = [null];
 const libraryState = { filters: {}, offset: 0 };
 
 const sections = [
@@ -61,6 +62,7 @@ function logout(message) {
   token = "";
   drafts = new Drafts();
   selection.clear();
+  jobCursors.splice(1);
   libraryState.filters = {};
   libraryState.offset = 0;
   window.clearTimeout(toastTimer);
@@ -139,6 +141,7 @@ async function renderRoute() {
   const section = sections.find(([key]) => key === page);
   const isDetail = page === "library" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || (subview === "versions" && /^[0-9a-f]{64}$/.test(versionId ?? "")));
+  const isReport = page === "imports" && /^[0-9a-f]{32}$/.test(identity ?? "") && !subview;
   const isJob = page === "jobs" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
   document.title = (section?.[1] || "页面未找到") + " · 翻译工作台";
   for (const item of navItems) {
@@ -155,6 +158,7 @@ async function renderRoute() {
     drafts,
     selection,
     libraryState,
+    jobCursors,
     active: () => !controller.signal.aborted && viewVersion === version,
     signal: controller.signal,
     navigate,
@@ -173,6 +177,7 @@ async function renderRoute() {
   try {
     if (isDetail) await showDocument(context, identity, versionId);
     else if (isJob) await showJobs(context, identity);
+    else if (isReport) await showImports(context, identity);
     else if (section && !identity) await section[3](context);
     else content.replaceChildren(pageTitle("页面未找到"),
       empty("找不到此页面", "请通过工作台导航继续。", button("返回总览", () => navigate("overview"))));

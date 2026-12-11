@@ -105,11 +105,16 @@ def _fanbox_detail(client, headers, identity, item, creator):
         blocks = body.get("blocks")
         if not isinstance(blocks, list):
             raise ConnectorError("Fanbox 文章段落格式无效。")
-        text = "\n".join(
-            _ruby(b.get("text"))
-            for b in blocks
-            if isinstance(b, dict) and b.get("type") in ("p", "text", "header", "heading", "quote")
-        )
+        lines = []
+        supported = ("p", "text", "header", "heading", "quote", "codeBlock")
+        for block in blocks:
+            if not isinstance(block, dict) or block.get("type") not in supported:
+                raise ConnectorError("Fanbox 文章包含不支持的内容块，已跳过整篇。")
+            value = block.get("text")
+            if not isinstance(value, str):
+                raise ConnectorError("Fanbox 文章段落缺少有效文本，已跳过整篇。")
+            lines.append(value if block["type"] == "codeBlock" else _ruby(value))
+        text = "\n".join(lines)
     else:
         raise ConnectorError("此 Fanbox 作品类型不支持文本导入。")
     author = detail.get("user")

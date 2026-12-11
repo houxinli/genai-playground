@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import { showDocument } from "../../studio/web/library.js";
-import { showGlossary } from "../../studio/web/operations.js";
+import { showGlossary, showJobs, showImports } from "../../studio/web/operations.js";
 import { Drafts } from "../../studio/web/state.js";
 
 class Element extends EventTarget {
@@ -281,4 +281,105 @@ test("Agent result upload handler rejects files over 20 MiB before attempting th
   const form = await submitFile(t, locateButton(context.root, "导入结果"), new File([payload], "result.json"));
   assert.match(form.textContent, /文件超过 20 MiB/);
   assert.equal(uploads, 0);
+});
+
+
+function jobEnvironment(t, context) {
+  const oldWindow = globalThis.window;
+  globalThis.window = { setTimeout: () => 0, clearTimeout() {} };
+  t.after(() => { globalThis.window = oldWindow; });
+  context.signal = new AbortController().signal;
+}
+
+test("queue pagination handlers open older jobs and return to the first page", async (t) => {
+  const { context } = setup(t, async (path) => {
+    const url = new URL(path, "https://studio.invalid/");
+    const older = url.searchParams.get("cursor") === workId;
+    return { items: [{ id: older ? version2 : workId, kind: "import", status: "queued" }],
+      next_cursor: older ? null : workId };
+  });
+  jobEnvironment(t, context);
+  await showJobs(context);
+  const next = locateButton(context.root, "下一页");
+  assert.ok(next);
+  next.click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + version2));
+  locateButton(context.root, "上一页").click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + workId));
+});
+
+test("finished partial import links to its own report and displays the error count", async (t) => {
+  const id = "d".repeat(32);
+  const job = { id: workId, kind: "import", status: "succeeded", result: {
+    files: 3, documents: 1, versions: 0, error_count: 2, id } };
+  const report = {id, relative_path: "原定文件", files: 3, documents: 1, versions: 0, skipped: 2,
+    errors: [{path: "bad.txt", message: "原文为空。"}], warnings: []};
+  const { context } = setup(t, async (path) => {
+    if (path === "imports/" + id) return report;
+    return path === "jobs/" + workId ? job : {items: [], total: 0};
+  });
+  jobEnvironment(t, context);
+  await showJobs(context, workId);
+  assert.ok(context.root.find((e) => e.attributes.href === "#/imports/" + id));
+  assert.match(context.root.textContent, /2 个错误/);
+  await showImports(context, id);
+  assert.match(context.root.textContent, /原定文件/);
+  assert.match(context.root.textContent, /bad.txt/);
+});
+
+test("uploaded TXT preview locks edits while pending and retains parsed identity and metadata on Save", async (t) => {
+  const pending = Promise.withResolvers();
+  let saved;
+  const source = {title: "作品名", provider: "pixiv", creator_id: "10", source_id: "20",
+    text: "第一段。", metadata: {tags: ["桜"]}};
+  const { context } = setup(t, async (path, options) => {
+    if (path === "imports/parse-txt") return pending.promise;
+    if (path === "documents") { saved = options.body; return { id: workId }; }
+    return { items: [], total: 0 };
+  });
+  context.navigate = () => {};
+  await showImports(context);
+  const file = context.root.find((e) => e.attributes.type === "file");
+  file.files = [new File(["---\nnovel_id: 20\n---\n第一段。"], "001.txt")];
+  file.dispatchEvent(new Event("change"));
+  await setImmediate();
+  const title = context.root.find((e) => e.attributes.name === "title");
+  const save = locateButton(context.root, "保存到作品库");
+  assert.ok(editorLocked(title) && editorLocked(save));
+  pending.resolve(source);
+  await setImmediate();
+  assert.equal(title.value, source.title);
+  assert.match(context.root.textContent, /桜/);
+  title.value = "手改标题";
+  let form = save.parent;
+  while (form.tag !== "form") form = form.parent;
+  form.dispatchEvent(new Event("submit"));
+  await setImmediate();
+  assert.deepEqual(saved, {...source, title: "手改标题"});
+});
+
+test("retrying a failed queue page request advances only one page", async (t) => {
+  let fail = true;
+  const { context } = setup(t, async (path) => {
+    const older = new URL(path, "https://studio.invalid/").searchParams.has("cursor");
+    if (older && fail) {
+      fail = false;
+      throw new Error("稍后重试");
+    }
+    return {items: [{id: older ? version2 : workId, kind: "import", status: "queued"}],
+      next_cursor: older ? null : workId};
+  });
+  jobEnvironment(t, context);
+  await showJobs(context);
+  locateButton(context.root, "下一页").click();
+  await setImmediate();
+  assert.match(context.root.textContent, /稍后重试/);
+  locateButton(context.root, "下一页").click();
+  await setImmediate();
+  assert.match(context.root.textContent, /第 2 页/);
+  locateButton(context.root, "上一页").click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + workId));
 });

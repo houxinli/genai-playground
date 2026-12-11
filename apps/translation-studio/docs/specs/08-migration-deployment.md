@@ -1,7 +1,7 @@
 # Spec 08 — 迁移、运行与 paperbridge 部署
 
 ## 只读迁移
-允许根由 `STUDIO_IMPORT_ROOTS` 配置，UI 请求 root_id+relative_path。resolve 后必须仍在 root 内，拒绝 symlink 文件/目录和路径穿越；限制文件数量 10000、单文件 20 MiB。新数据根不得与导入根重叠。
+允许根由 `STUDIO_IMPORT_ROOTS` 配置，UI 请求 root_id+relative_path。目录列表签发的 root_id 绑定配置位置、解析路径、设备和 inode。预检、确认与 worker 执行均核对绑定，执行时使用已核对的目录描述符。配置重排、移除、替换或旧排队任务缺少绑定时，请重新预检后提交。resolve 后必须仍在 root 内，拒绝 symlink 文件/目录和路径穿越；限制文件数量 10000、单文件 20 MiB。新数据根不得与导入根重叠。
 
 `LegacyImporter(library, roots).preview(root_id,relative_path='')->dict`、`run(...,progress=None,cancelled=None)->dict`。报告 `{id?,files,documents,versions,skipped,errors,warnings}`；errors 逐文件说明，不静默跳过。preview 不写库/报告，不读 credential 文件内容。 report.assets 记录已读取文件的根内相对路径与 SHA256。
 

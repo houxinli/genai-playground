@@ -6,6 +6,8 @@ from pathlib import PurePosixPath
 from .errors import ValidationError
 from .storage import canonical_json, require_id
 
+BOUND_ROOT_PATTERN = r"^[0-9]{1,10}-[0-9a-f]{64}$"
+
 _FIELDS = {
     "import": {"root_id", "relative_path"},
     "download": {"creator_id", "provider", "limit"},
@@ -58,11 +60,9 @@ def validate_payload(kind, payload):
     elif kind == "upload":
         require_id(payload.get("package_id"))
     else:
-        checked(
-            isinstance(payload.get("root_id"), str)
-            and payload["root_id"].isascii()
-            and payload["root_id"].isdigit()
-        )
+        root_id = payload.get("root_id")
+        if not isinstance(root_id, str) or not re.fullmatch(BOUND_ROOT_PATTERN, root_id):
+            raise ValidationError("导入目录缺少有效绑定，请重新选择并预检。")
         path = payload.get("relative_path", "")
         checked(isinstance(path, str) and len(path) <= 4096 and "\x00" not in path and "\\" not in path)
         checked(not PurePosixPath(path).is_absolute() and ".." not in PurePosixPath(path).parts)

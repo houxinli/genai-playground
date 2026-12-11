@@ -140,8 +140,8 @@ class PackageService:
                 if doc["stale"] or not doc["version_id"] or any(not s["text"] for s in doc["segments"]):
                     raise ConflictError("打包需要每篇当前原文的完整译文。")
                 version = self.library.get_version(did, doc["version_id"])
-                metadata = version.get("legacy", {}).get("metadata_translations", {})
-                heading = metadata.get("metadata.title") or doc["title"]
+                metadata = self.library.translated_metadata(version)
+                heading = (metadata["values"].get("metadata.title") if metadata else None) or doc["title"]
                 lines = []
                 for segment in doc["segments"]:
                     if variant == "bilingual":

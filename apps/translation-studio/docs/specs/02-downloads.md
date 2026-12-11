@@ -11,8 +11,10 @@
 
 对于 Fanbox 必须支持本地文件导入作为可靠替代；无法保证远端服务器能通过站点验证，这不是成功状态。没有凭据时任务失败且说明缺失变量，不伪造下载。
 
+Fanbox 的 article 按返回顺序读取 p、text、header、heading、quote 和 codeBlock。代码段保留字面文本。遇到其他块类型或段落文本格式异常时，整篇记入失败明细，继续处理同批其他作品。
+
 ## 本地导入
-UI 从配置的 `STUDIO_IMPORT_ROOTS`（JSON 路径数组）列出的只读根选择，提交 root_id + relative_path；可通过表单粘贴文本或选择 TXT/JSON 文件（上传大小 20 MiB）。根 ID 不泄漏服务器绝对路径。导入已下载 TXT/YAML、旧 workspace 发布版本详见迁移 spec。
+UI 从配置的 `STUDIO_IMPORT_ROOTS`（JSON 路径数组）列出的只读根选择，提交 root_id + relative_path；可通过表单粘贴文本或选择 TXT/JSON 文件（上传大小 20 MiB）。根 ID 不泄漏服务器绝对路径。上传 TXT 与目录迁移共用 YAML 文件头解析器，保留标题、外部作品与作者 ID、元数据。普通 TXT 默认本地来源，保存时生成 ID。详见迁移规范。
 
 ## 接口
 `DownloadClient(settings, client=None).fetch(provider, creator_id, limit) -> iterable[dict]`；每个 dict 是 `SourceInput`，网络错误为带安全描述的 `ConnectorError`。HTTP client 可注入 MockTransport；禁止测试真实站点。

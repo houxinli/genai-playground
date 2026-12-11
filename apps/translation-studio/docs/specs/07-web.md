@@ -14,8 +14,10 @@
 - GET `/documents/{id}/bundle`；POST `/documents/{id}/result` 接收 result JSON。导出的 v1 包与结果均含必填的 bundle_id。结果中的作品 ID 必须与路由匹配，服务端按已签发包核验术语及版本上下文。
 - GET/PUT `/glossary`。GET 和成功的 PUT 返回 `{items:[...],revision_id}`。PUT 接受 `{items:[...],expected_revision_id}`，持锁核对当前术语版本。版本改变返回 409，编辑器保留输入。
 - GET/POST `/jobs`（POST `{kind,payload,idempotency_key?}`），GET `/jobs/{id}`, GET `/jobs/{id}/events`, POST `/jobs/{id}/cancel`, POST `/jobs/{id}/retry`。
-- GET `/import-roots`，POST `/imports/preview` `{root_id,relative_path}`，POST `/imports` 同 body（返回 import job）；GET `/imports` 历史报告。
-- GET `/imports/{report_id}` 提供完整迁移报告，历史列表提供计数和报告 ID。
+- GET `/jobs?limit=100&cursor=…` 返回 `{items,next_cursor}`。每页最多 200 项，首次省略 cursor。任务页以 40 项为一页。
+- POST `/imports/parse-txt` 接受 `{filename,text}`，按 TXT 文件头返回 `{provider,creator_id,source_id,title,text,metadata}`。此操作仅预检。普通 TXT 的 source_id 为空，用户可输入 ID 或在保存时生成。UI 读取期间锁定表单。
+- GET `/import-roots` 返回 `{items:[{id,label}]}`。可选根使用绑定目录身份的不透明 ID，无法读取的根 ID 为 null。POST `/imports/preview` `{root_id,relative_path}`，POST `/imports` 同 body（返回 import job）；GET `/imports` 历史报告。
+- GET `/imports/{report_id}` 提供完整迁移报告，历史列表提供计数和报告 ID。导入任务 result.id 指向对应报告，result.error_count 为逐项错误数。任务成功完成扫描且出现导入错误时，任务页显示错误计数并链接到 `#/imports/{report_id}`。
 - GET `/packages`，GET `/packages/{id}/download`，GET `/uploads`。
 - GET `/api/v1/config` flags：`llm_configured,drive_configured,pixiv_configured,fanbox_configured,model`，不返回 base URL/password/token/绝对路径。
 

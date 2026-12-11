@@ -118,7 +118,9 @@ def test_import_preview_never_reads_symlink_or_writes_a_report(client, settings,
     forbidden = tmp_path / "outside.txt"
     forbidden.write_text("outside text")
     (settings.import_roots[0] / "link.txt").symlink_to(forbidden)
-    response = client.post(f"{API}/imports/preview", json={"root_id": "0", "relative_path": "link.txt"}, headers=AUTH)
+    response = client.post(f"{API}/imports/preview", json={
+        "root_id": client.get(f"{API}/import-roots", headers=AUTH).json()["items"][0]["id"], "relative_path": "link.txt",
+    }, headers=AUTH)
     assert response.status_code == 422
     assert "outside" not in response.text
     assert client.get(f"{API}/imports", headers=AUTH).json()["items"] == []
@@ -153,7 +155,8 @@ def test_full_workflow_preview_ingest_agent_edit_restore_and_package(client, set
     legacy.write_text(original)
     for route, status in [("import-roots", 200), ("dashboard", 200)]:
         assert client.get(f"{API}/{route}", headers=AUTH).status_code == status
-    scope = {"root_id": "0", "relative_path": "synthetic.txt"}
+    scope = {"root_id": client.get(f"{API}/import-roots", headers=AUTH).json()["items"][0]["id"],
+             "relative_path": "synthetic.txt"}
     preview = client.post(f"{API}/imports/preview", json=scope, headers=AUTH)
     assert preview.json()["documents"] == 1
     assert client.get(f"{API}/documents", headers=AUTH).json()["items"] == []
@@ -282,3 +285,104 @@ def test_glossary_stale_editor_cannot_drop_worker_merge(client, settings):
     assert saved.status_code == 200
     assert saved.json()["items"] == new_items + [added]
     assert saved.json()["revision_id"] != current["revision_id"]
+
+
+def test_import_root_selection_survives_configuration_changes(client, settings, tmp_path):
+    from dataclasses import replace
+    from studio.api import create_app
+
+    first, = settings.import_roots
+    second = tmp_path / "other"
+    second.mkdir()
+    for root, text in ((first, "原定目录"), (second, "错误目录")):
+        (root / "story.txt").write_text(text)
+    root = client.get(f"{API}/import-roots", headers=AUTH).json()["items"][0]
+    scope = {"root_id": root["id"], "relative_path": "story.txt"}
+    preview = client.post(f"{API}/imports/preview", json=scope, headers=AUTH)
+    assert preview.status_code == 200
+    job = client.post(f"{API}/imports", json=scope, headers=AUTH).json()
+    assert str(first) not in str(job)
+    changed = replace(settings, import_roots=[second, first])
+    with TestClient(create_app(changed)) as restarted:
+        assert restarted.post(f"{API}/imports", json=scope, headers=AUTH).status_code == 422
+    for config in (changed, replace(settings, import_roots=[second])):
+        worker = Worker(config)
+        assert worker.run_once()
+        assert worker.queue.get(job["id"])["status"] == "failed"
+        assert worker.library.list_documents() == []
+        worker.queue.retry(job["id"])
+    worker = Worker(settings)
+    assert worker.run_once()
+    assert worker.queue.get(job["id"])["status"] == "succeeded"
+    doc, = worker.library.list_documents()
+    assert worker.library.get_document(doc["id"])["text"] == "原定目录"
+
+
+def test_replaced_root_at_same_path_invalidates_preview(client, settings):
+    root, = settings.import_roots
+    entry, = client.get(f"{API}/import-roots", headers=AUTH).json()["items"]
+    scope = {"root_id": entry["id"]}
+    assert client.post(f"{API}/imports/preview", headers=AUTH, json=scope).status_code == 200
+    root.rename(root.with_name("original"))
+    root.mkdir()
+    assert client.post(f"{API}/imports", headers=AUTH, json=scope).status_code == 422
+
+
+def test_import_result_counts_errors_and_identifies_matching_report(client, settings):
+    root, = settings.import_roots
+    (root / "broken.txt").write_text("---\ninvalid")
+    scope = {"root_id": client.get(f"{API}/import-roots", headers=AUTH).json()["items"][0]["id"]}
+    queued = client.post(f"{API}/imports", json=scope, headers=AUTH).json()
+    assert Worker(settings).run_once()
+    done = client.get(f"{API}/jobs/{queued['id']}", headers=AUTH).json()
+    assert done["status"] == "succeeded"
+    result = done["result"]
+    assert result.get("error_count") == 1 and result["documents"] == 0
+    report = client.get(f"{API}/imports/{result['id']}", headers=AUTH).json()
+    assert report["errors"][0]["path"] == "broken.txt"
+
+
+def test_job_cursor_reaches_whole_batch_across_ties_and_new_arrivals(client, settings, monkeypatch):
+    from studio.jobs import JobQueue
+
+    queue = JobQueue(settings.data_dir)
+    monkeypatch.setattr("studio.jobs.utc_now", lambda: "2026-01-01T00:00:00+00:00")
+    initial = {queue.enqueue("upload", {"package_id": UNKNOWN})["id"] for _ in range(500)}
+    seen = []
+    params = {"limit": 120}
+    while True:
+        response = client.get(f"{API}/jobs", params=params, headers=AUTH)
+        assert response.status_code == 200
+        page = response.json()
+        seen.extend(item["id"] for item in page["items"])
+        if len(seen) == 120:
+            monkeypatch.setattr("studio.jobs.utc_now", lambda: "2026-01-02T00:00:00+00:00")
+            queue.enqueue("upload", {"package_id": UNKNOWN})
+        if not page.get("next_cursor"):
+            break
+        params["cursor"] = page["next_cursor"]
+        assert len(seen) <= 500
+    assert seen == sorted(initial, reverse=True)
+    assert client.get(f"{API}/jobs?cursor=invalid", headers=AUTH).status_code == 422
+
+
+@pytest.mark.parametrize("header,provider,creator,identity", [
+    ("novel_id: 20\nauthor:\n  id: 10\nseries:\n  order: 2", "pixiv", "10", "20"),
+    ("post_id: 21\ncreator:\n  id: paper\nbody_type: article", "fanbox", "paper", "21"),
+    (None, "local", "local", ""),
+])
+def test_upload_preview_decodes_downloader_txt_without_writing(client, header, provider, creator, identity):
+    body = "日文原文。\n"
+    content = "---\n" + header + "\ntitle: 春天\ntags: [桜]\n---\n" + body if header else body
+    payload = {"filename": "001.txt", "text": content}
+    preview = client.post(f"{API}/imports/parse-txt", headers=AUTH, json=payload)
+    assert preview.status_code == 200
+    value = preview.json()
+    assert (value["provider"], value["creator_id"], value["source_id"]) == (provider, creator, identity)
+    assert value["title"] == ("春天" if header else "001")
+    assert value["text"] == body
+    assert value["metadata"].get("tags") == (["桜"] if header else None)
+    assert client.get(f"{API}/documents", headers=AUTH).json()["total"] == 0
+    saved = ingest(client, **(value | {"source_id": identity or "new-uuid"}))
+    detail = client.get(f"{API}/documents/{saved['id']}", headers=AUTH).json()
+    assert detail["metadata"] == value["metadata"]
