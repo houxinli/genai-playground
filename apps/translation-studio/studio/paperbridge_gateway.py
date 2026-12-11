@@ -14,6 +14,7 @@ from .config import Settings
 class GatewaySettings:
     token: str = field(repr=False)
     owner: str = "admin"
+    owner_id: int = 2
     auth_url: str = "http://api:8000/auth/me"
     endpoint: str = "http://translation:8765"
     max_body_bytes: int = 20*1024*1024
@@ -23,6 +24,7 @@ class GatewaySettings:
         config=Settings.from_env()
         config.require_access_token()
         return cls(token=config.access_token, owner=os.environ.get("STUDIO_OWNER_USERNAME","admin"),
+                   owner_id=int(os.environ.get("STUDIO_OWNER_USER_ID","2")),
                    auth_url=os.environ.get("STUDIO_AUTH_URL","http://api:8000/auth/me"),
                    endpoint=os.environ.get("STUDIO_SERVICE_URL","http://translation:8765"))
 
@@ -79,7 +81,7 @@ def create_app(settings: GatewaySettings|None=None, *, client_factory: Callable|
                     raise ValueError()
             except (ValueError,TypeError):
                 raise HTTPException(502,"站点登录响应无效。") from None
-            if not settings.owner or user["username"]!=settings.owner:
+            if not settings.owner or user["username"]!=settings.owner or user["id"]!=settings.owner_id:
                 raise HTTPException(403,"当前账号没有工作台权限。")
             body=bytearray()
             async for chunk in request.stream():

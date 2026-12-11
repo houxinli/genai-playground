@@ -29,9 +29,6 @@ def import_snapshot(library: Library, work: dict) -> dict:
             raise ValidationError("快照正文不完整。")
         if any(f["severity"]=="error" for f in check_translation(s["src"],s["zh"])):
             raise ValidationError("快照译文格式无效。")
-    for current in library.list_documents():
-        if (current["provider"],current["creator_id"],current["source_id"])==(provider,creator,source_id):
-            return {"status":"existing","document_id":current["id"]}
     title=work.get("title")
     if not isinstance(title,str) or not title.strip():
         raise ValidationError("快照缺少标题。")
@@ -39,11 +36,10 @@ def import_snapshot(library: Library, work: dict) -> dict:
               "origin":"paperbridge-published-snapshot","source_ordinals":[s["n"] for s in body],
               "published_metadata":{s["kind"]:{"source":s.get("src",""),"text":s.get("zh","")}
                                     for s in segments if str(s.get("kind","")).startswith("metadata.")}}
-    doc=library.ingest({"provider":provider,"creator_id":creator,"source_id":source_id,
-                       "title":title,"text":"\n".join(s["src"] for s in body),"metadata":metadata})
-    version=library.publish(doc["id"],doc["revision_id"],[s["zh"] for s in body],expected_version_id=None,
-                            producer={"name":"paperbridge-snapshot","type":"import","source_version_id":str(work.get("version_id",""))})
-    return {"status":"created","document_id":doc["id"],"version_id":version["id"]}
+    return library.create_published({"provider":provider,"creator_id":creator,"source_id":source_id,
+                       "title":title,"text":"\n".join(s["src"] for s in body),"metadata":metadata},
+                       [s["zh"] for s in body],
+                       producer={"name":"paperbridge-snapshot","type":"import","source_version_id":str(work.get("version_id",""))})
 
 def main() -> int:
     argparse.ArgumentParser(description=__doc__).parse_args()

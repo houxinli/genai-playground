@@ -202,6 +202,26 @@ class Library:
                 summary = self._set_revision(directory, revision, batch)
             return self._with_current(summary, self._current(directory))
 
+
+    def create_published(self, source: dict, translations: list[str], *, producer: dict) -> dict:
+        """只创建完整新作品；最后发布目录入口，中断重试不会误跳过半成品。"""
+        revision = _source_revision(source)
+        core = _version_core(revision, translations, producer, None, None)
+        core["translated_metadata"] = None
+        directory = self._directory(revision["document_id"])
+        with file_lock(directory / ".lock"), json_batch() as batch:
+            try:
+                existing = self._summary(directory)
+            except NotFoundError:
+                pass
+            else:
+                return {"status": "existing", "document_id": existing["id"]}
+            self._write_revision(directory, revision, batch)
+            version = self._write_version(directory, core, batch)
+            self._select(directory, version, write=batch.write)
+            self._set_revision(directory, revision, batch)
+            return {"status": "created", "document_id": revision["document_id"], "version_id": version["id"]}
+
     def list_documents(self) -> list[dict]:
         documents = []
         if self._library_dir.is_dir():

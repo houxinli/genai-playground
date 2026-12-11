@@ -72,3 +72,11 @@ def test_disconnect_before_stream_iteration_closes_client():
         await gateway(scope,receive,send)
     asyncio.run(run())
     assert len(clients)==1 and clients[0].is_closed
+
+
+def test_reclaimed_owner_username_cannot_access_original_owner_data():
+    def renamed(request):
+        if request.url.path=="/auth/me":return httpx.Response(200,json={"id":3,"username":"admin"})
+        return backend(request)
+    with TestClient(app(renamed)) as c:
+        assert c.get("/api/v1/documents",headers={"Authorization":"Bearer other-session"}).status_code==403

@@ -56,3 +56,22 @@ def test_container_source_layout_does_not_assume_repository_depth(tmp_path,monke
  assert Settings(data_dir=tmp_path/"data").data_dir==tmp_path/"data"
  with pytest.raises(ValidationError):
   Settings(data_dir=tmp_path/"repo/tasks/translation/data")
+
+@pytest.mark.parametrize("target", ["current.json","document.json"])
+def test_snapshot_interrupted_commit_retries_complete_without_partial_document(tmp_path,monkeypatch,target):
+ import studio.storage as storage
+ from studio.errors import StudioError
+ lib=Library(tmp_path/"data")
+ replace=storage.os.replace
+ def fail(src,dst,**kwargs):
+  if dst==target: raise OSError("simulated interruption")
+  return replace(src,dst,**kwargs)
+ with monkeypatch.context() as patch:
+  patch.setattr(storage.os,"replace",fail)
+  with pytest.raises(StudioError): import_snapshot(lib,work())
+ assert lib.list_documents()==[]
+ outcome=import_snapshot(lib,work())
+ assert outcome["status"]=="created"
+ doc=lib.get_document(outcome["document_id"])
+ assert doc["current_version_id"] and len(doc["segments"])==2
+ assert all(s["text"] for s in doc["segments"])
