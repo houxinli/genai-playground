@@ -98,7 +98,9 @@
     "last_results": [
       {
         "command": "make studio-test",
-        "result": "passed:173Python/20Node"
+        "status": "passed",
+        "summary": "173Python/20Node",
+        "timestamp": "2026-12-11T23:47:43.279822+00:00"
       }
     ]
   },
