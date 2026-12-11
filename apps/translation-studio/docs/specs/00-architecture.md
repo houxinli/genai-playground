@@ -14,6 +14,22 @@
 ## 模块
 [数据](01-library.md) · [下载](02-downloads.md) · [队列](03-jobs.md) · [翻译与审校](04-translation.md) · [打包](05-packaging.md) · [Drive](06-drive.md) · [API/UI](07-web.md) · [迁移部署](08-migration-deployment.md)。
 
+## 运行结构
+
+```mermaid
+flowchart LR
+    UI[Web 工作台] --> API[FastAPI]
+    API -->|创建 / 查询任务| Q[SQLite 任务队列]
+    W[独立 worker] -->|领取 / 续租| Q
+    W --> C[下载 / 模型 API]
+    OLD[旧源文件与工件库] -->|只读导入| W
+    W --> STORE[规范 JSON / 版本引用]
+    API -->|查询 / 人工修订| STORE
+    STORE --> PACK[TXT / EPUB]
+    W --> PACK
+    PACK --> DRIVE[Google Drive]
+```
+
 ## 存储与边界
 - `STUDIO_DATA_DIR` 为唯一新数据根，默认 `./var/studio`。禁止等于旧数据目录、位于旧目录内，或包含配置的导入根。
 - `library/<document_id>/source/<revision_id>.json`：不可变原文版本，含元数据、逐段 source；`versions/<version_id>.json`：不可变完整译文、QA、来源；`current.json`：原子指针；`document.json`：最新原文指针及目录元数据。
