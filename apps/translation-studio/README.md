@@ -81,3 +81,9 @@ docker compose logs api worker
 [模块与迁移规范](docs/specs/00-architecture.md) · [旧脚本运行手册](../../tasks/translation/README.md)
 
 最终测试、浏览器操作、真实旧库只读抽查，以及实现取舍与代价见 [验收记录](docs/verification.md)。
+
+## 多语言阅读与 paperbridge 接入
+
+点击作品标题进入阅读页，可切换日语、中文和对照；日语双击段落显示对应中文的前后文。手机也可点“查看中文”，键盘可通过按钮与 Escape 操作。每页 60 段，阅读时固定译文版本，避免翻页混用不同版本。行为见 [阅读规范](docs/specs/09-reader.md)。
+
+托管模式由 paperbridge 反向代理提供 `integration.json`，复用现有登录；内部 Studio 密钥只在服务端通过 `STUDIO_ACCESS_TOKEN_FILE` 读取。独立运行仍使用原访问密钥模式。Docker 可用构建参数 `STUDIO_UID` 调整数据卷及只读密钥的用户 ID。
