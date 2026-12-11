@@ -61,10 +61,22 @@ class Settings:
             raise ValidationError("STUDIO_IMPORT_ROOTS 必须是 JSON 路径数组。") from None
         if not isinstance(roots, list) or any(not isinstance(root, str) or not root.strip() for root in roots):
             raise ValidationError("STUDIO_IMPORT_ROOTS 必须是 JSON 路径数组。")
+        token = os.environ.get("STUDIO_ACCESS_TOKEN", "")
+        token_file = os.environ.get("STUDIO_ACCESS_TOKEN_FILE", "")
+        if token_file:
+            if token:
+                raise ValidationError("请只配置 STUDIO_ACCESS_TOKEN 或 STUDIO_ACCESS_TOKEN_FILE。")
+            try:
+                with Path(token_file).open(encoding="utf-8") as stream:
+                    token = stream.read(4097).strip()
+                if not token or len(token) > 4096:
+                    raise ValueError()
+            except (OSError, ValueError, UnicodeError):
+                raise ValidationError("无法读取 STUDIO_ACCESS_TOKEN_FILE。") from None
         return cls(
             data_dir=Path(os.environ.get("STUDIO_DATA_DIR", "var/studio")),
             import_roots=[Path(root) for root in roots],
-            access_token=os.environ.get("STUDIO_ACCESS_TOKEN", ""),
+            access_token=token,
             trusted_hosts=[
                 host.strip() for host in os.environ.get("STUDIO_TRUSTED_HOSTS", "").split(",") if host.strip()
             ],

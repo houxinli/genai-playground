@@ -1,4 +1,6 @@
 import { makeClient } from "./client.js";
+import { showReader } from "./reader.js";
+import { loadIntegration, loginTarget, hostedSignedOut, clearHostedToken, logoutHosted } from "./integration.js";
 import { showDocument, showLibrary } from "./library.js";
 import { showDashboard, showGlossary, showImports, showJobs, showPackages, showSettings } from "./operations.js";
 import { Drafts } from "./state.js";
@@ -26,6 +28,7 @@ function readDrafts() {
   }
 }
 
+let authMode = "token";
 let token = store.get(TOKEN_KEY) || "";
 let drafts = readDrafts();
 let config = null;
@@ -72,6 +75,15 @@ function logout(message) {
 }
 
 function renderLogin(message = "") {
+  if (authMode === "paperbridge") {
+    document.title = "登录 · 翻译工作台";
+    document.body.replaceChildren(h("main",{class:"login-layout"},h("section",{class:"login-card"},brand(),
+      h("h1",{},"Paperbridge 翻译阅读"),
+      h("p",{},"使用现有 Paperbridge 账号登录。工作台只对所有者开放。"),
+      message && feedback(message,"error"),
+      h("a",{class:"button primary",href:message.includes("权限")?"/novels/":loginTarget(location.hash)},"前往 Paperbridge 登录"))));
+    return;
+  }
   const secret = input({ type: "password", name: "access_token", required: true, autocomplete: "current-password" });
   const form = submit(h("form", { class: "login-form" },
     field("访问密钥", secret)), "进入工作台", async () => {
@@ -104,7 +116,7 @@ function renderShell() {
     h("aside", { class: "sidebar" }, brand(), nav,
       h("footer", { class: "sidebar-footer" },
         h("span", { class: "connected" }, h("span", { class: "dot" }), "会话已连接"),
-        button("退出", () => logout(), "quiet-button"))),
+        button("退出", async () => { try { if(authMode==="paperbridge")await logoutHosted();logout(); } catch(error){notify(error.message,"error");} }, "quiet-button"))),
     h("div", { class: "workspace" }, content, toast)));
 }
 
@@ -138,7 +150,8 @@ async function renderRoute() {
   viewController = controller;
   const version = ++viewVersion;
   const [page = "overview", identity, subview, versionId, ...extra] = parseRoute();
-  const section = sections.find(([key]) => key === page);
+  const section = sections.find(([key]) => key === (page === "read" ? "library" : page));
+  const isReader = page === "read" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
   const isDetail = page === "library" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || (subview === "versions" && /^[0-9a-f]{64}$/.test(versionId ?? "")));
   const isReport = page === "imports" && /^[0-9a-f]{32}$/.test(identity ?? "") && !subview;
@@ -150,8 +163,8 @@ async function renderRoute() {
   }
   const context = {
     api: makeClient({
-      token, signal: controller.signal,
-      onUnauthorized: () => logout("会话已失效，请重新输入访问密钥。"),
+      token, authMode, signal: controller.signal,
+      onUnauthorized: () => { if(authMode==="paperbridge")clearHostedToken();logout("会话已失效，请重新登录。"); },
     }),
     root: content,
     config,
@@ -175,7 +188,8 @@ async function renderRoute() {
   };
   content.replaceChildren(pageTitle(section?.[1] || "页面未找到"), loading());
   try {
-    if (isDetail) await showDocument(context, identity, versionId);
+    if (isReader) await showReader(context, identity);
+    else if (isDetail) await showDocument(context, identity, versionId);
     else if (isJob) await showJobs(context, identity);
     else if (isReport) await showImports(context, identity);
     else if (section && !identity) await section[3](context);
@@ -190,15 +204,25 @@ async function renderRoute() {
 }
 
 window.addEventListener("hashchange", syncRouteView);
-if (!token) renderLogin();
+async function initialize() {
+try { authMode = await loadIntegration(); } catch(error) {
+  document.body.replaceChildren(h("main",{class:"login-layout"},h("section",{class:"login-card"},
+    brand(),feedback(error.message,"error"),button("重新连接",()=>location.reload()))));
+  return;
+}
+if (authMode === "paperbridge" && hostedSignedOut()) renderLogin();
+else if (!token && authMode !== "paperbridge") renderLogin();
 else {
   document.body.replaceChildren(h("main", { class: "login-layout" }, loading()));
   try {
-    config = await makeClient({ token })("config");
+    config = await makeClient({ token, authMode })("config");
     renderShell();
     renderRoute();
   } catch (error) {
-    if (error.status === 401) logout(error.message);
-    else renderLogin(error.message);
+    if (error.status === 401) { if(authMode==="paperbridge")clearHostedToken();logout(error.message); }
+    else renderLogin(error.status===403 ? "当前账号没有工作台权限，请切换为所有者账号。" : error.message);
   }
 }
+
+}
+await initialize();

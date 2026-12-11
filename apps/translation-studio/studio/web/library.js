@@ -10,7 +10,7 @@ const shortId = (id) => id?.slice(0, 10) || "—";
 const detailRoute = (id) => "library/" + id;
 
 export function workLink(work) {
-  return h("a", { class: "work-link", href: "#/" + detailRoute(work.id) }, work.title);
+  return h("a", { class: "work-link", href: "#/read/" + work.id }, work.title);
 }
 
 export function workBadge(work) {
@@ -173,7 +173,7 @@ export async function showLibrary(context) {
         rowInputs.set(work.id, check);
         return h("tr", {},
           h("td", { class: "checkbox-cell" }, check),
-          cell(workLink(work), h("small", { class: "row-meta" },
+          cell(workLink(work), h("a", {href:"#/library/"+work.id,class:"review-link","aria-label":"审校 "+work.title},"审校"), h("small", { class: "row-meta" },
             work.creator_id + " · " + work.segment_count + " 段",
             h("span", { class: "narrow-inline" }, " · " + (providers[work.provider] || work.provider)))),
           h("td", { class: "wide-column" }, providers[work.provider] || work.provider),

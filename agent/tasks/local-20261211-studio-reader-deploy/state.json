@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261211-studio-reader-deploy",
+  "title": "Studio reader and paperbridge deployment",
+  "status": "active",
+  "branch": "feat/translation-studio",
+  "objective": "Deploy private Studio with multilingual reading and paragraph translation peek",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261211-studio-reader-deploy",
+      "paperbridge integration worktree"
+    ],
+    "out": [
+      "broker actions",
+      "original data mutation"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/09-reader.md",
+      "purpose": "Reader and hosting contract",
+      "required": true
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "summary": "Reuse paperbridge login with owner-gated proxy and internal secret file",
+      "reason": "Keep private content private across devices",
+      "status": "active"
+    },
+    {
+      "id": "D2",
+      "summary": "Bootstrap existing published88snapshots only; preserve old pending edits",
+      "reason": "Existing server data is already authorized and avoids bulk local corpus transfer",
+      "status": "active"
+    }
+  ],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "Reader and hosting support",
+      "status": "in_progress",
+      "depends_on": [],
+      "acceptance": [
+        "Studio tests and browser reader pass"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "Paperbridge integration",
+      "status": "pending",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "Proxy and project checks pass"
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "Deploy and verify",
+      "status": "pending",
+      "depends_on": [
+        "S2"
+      ],
+      "acceptance": [
+        "HTTPS and owner data verified"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S1",
+    "instruction": "Finish reader browser verification and commit; then sync pinned snapshot into paperbridge",
+    "acceptance": [
+      "Tests and reading flow pass"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": []
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-20261211-reader-bootstrap",
+    "timestamp": "2026-12-11T22:35:19.475336+00:00",
+    "agent": "codex",
+    "observed_head": "0aa032604a518d78fb6145cf5fe402167390f5f0",
+    "summary": "Reader implementation underway"
+  },
+  "next_task": null
+}

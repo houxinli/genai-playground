@@ -152,6 +152,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict:
         doc = library.get_document(document_id, version_id)
         doc.pop("text")
+        translated = library.translated_metadata(library.get_version(document_id, doc["version_id"])) if doc["version_id"] else None
+        doc["title_zh"] = ((translated or {}).get("values") or {}).get("metadata.title") or doc["metadata"].get("title_zh", "")
         matching = [segment for segment in doc["segments"] if segment["flags"]] if qa_only else doc["segments"]
         doc["segments_total"] = len(matching)
         doc["segments"] = matching[offset:offset + limit]
@@ -161,6 +163,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         doc["versions_total"] = len(doc["versions"])
         doc["versions"] = doc["versions"][version_offset:version_offset + 25]
         return doc
+
+    @app.get("/integration.json", include_in_schema=False)
+    def integration() -> dict:
+        return {"auth_mode": "token"}
 
     @app.get("/health")
     def health() -> dict:

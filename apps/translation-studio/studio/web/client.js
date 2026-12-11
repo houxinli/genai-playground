@@ -1,4 +1,5 @@
 import { errorMessage, MAX_UPLOAD_BYTES } from "./state.js";
+import { hostedToken } from "./integration.js";
 
 export class APIError extends Error {
   constructor(message, status) {
@@ -7,10 +8,11 @@ export class APIError extends Error {
   }
 }
 
-export function makeClient({ token, signal, onUnauthorized } = {}) {
+export function makeClient({ token, signal, onUnauthorized, authMode = "token" } = {}) {
   return async function api(path, options = {}) {
-    const headers = { Authorization: "Bearer " + token };
-    const request = { method: options.method ?? "GET", headers, signal };
+    const credential = authMode === "paperbridge" ? hostedToken() : token;
+    const headers = credential ? { Authorization: "Bearer " + credential } : {};
+    const request = { method: options.method ?? "GET", headers, signal, credentials: "same-origin" };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
       request.body = JSON.stringify(options.body);
