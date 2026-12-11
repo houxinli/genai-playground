@@ -39,3 +39,8 @@ test("hosted requests carry the paperbridge session, never the standalone secret
  assert.equal(request.options.headers.Authorization,"Bearer paperbridge-fixture");
  assert.equal(request.options.credentials,"same-origin");
 });
+
+test("a long press followed by a tap is not a double tap",()=>{
+ const tap=new TouchTap();tap.start(pointer(0),1);assert.equal(tap.end(pointer(1000),1),false);
+ tap.start(pointer(1100),1);assert.equal(tap.end(pointer(1120),1),false);
+});
