@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261210-translation-studio",
+  "title": "独立翻译工作台重写",
+  "status": "active",
+  "branch": "feat/translation-studio",
+  "objective": "模块 spec、只读迁移、持久队列与下载翻译打包上传闭环、Web UI 和部署说明",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "docs/superpowers/plans/2026-12-10-translation-studio.md",
+      "Makefile",
+      "docs/PROJECT_STATUS.md",
+      "tasks/translation/docs/system-design.md",
+      "agent/tasks/local-20261210-translation-studio"
+    ],
+    "out": [
+      "legacy data mutations",
+      "paperbridge deployment",
+      "unrelated tasks"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "docs/superpowers/plans/2026-12-10-translation-studio.md",
+      "purpose": "Implementation task sequence and contracts",
+      "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/specs/00-architecture.md",
+      "purpose": "Approved direction and module specs",
+      "required": true
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "summary": "用户选择 A 并明确免除重复确认；先 spec 后实现。",
+      "reason": "User direction and inspected repository constraints",
+      "status": "active"
+    },
+    {
+      "id": "D2",
+      "summary": "独立 FastAPI + 原生 Web UI；旧数据只读；不部署线上。",
+      "reason": "User direction and inspected repository constraints",
+      "status": "active"
+    },
+    {
+      "id": "D3",
+      "summary": "基于 origin/main 6070067；原 feat/novels-dashboard 的 cleanup 和未合入改动保持原样。",
+      "reason": "User direction and inspected repository constraints",
+      "status": "active"
+    }
+  ],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "模块规格与实现计划",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "9 specs + bounded implementation plan"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "数据与迁移",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "canonical data and read-only import tests pass"
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "执行服务",
+      "status": "pending",
+      "depends_on": [
+        "S2"
+      ],
+      "acceptance": [
+        "durable jobs and provider/packaging/Drive tests pass"
+      ]
+    },
+    {
+      "id": "S4",
+      "title": "Web UI 与部署",
+      "status": "pending",
+      "depends_on": [
+        "S3"
+      ],
+      "acceptance": [
+        "API/JS/browser smoke pass"
+      ]
+    },
+    {
+      "id": "S5",
+      "title": "复核交付",
+      "status": "pending",
+      "depends_on": [
+        "S4"
+      ],
+      "acceptance": [
+        "review resolved, documentation and task state validated"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "实现 canonical library 与只读迁移，执行 TDD 和既有回归。",
+    "acceptance": [
+      "Task 1 tests and review pass"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make agent-validate",
+      "conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
+      "make studio-test"
+    ],
+    "last_results": []
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-20261210-specs-codex",
+    "timestamp": "2026-12-11T05:32:31.257992+00:00",
+    "agent": "codex",
+    "observed_head": "6070067636bb72387b083ab7dd971ac4248a872f",
+    "summary": "Module specs and implementation plan complete"
+  },
+  "next_task": null
+}

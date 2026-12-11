@@ -286,3 +286,7 @@ conda run -n llm python -m unittest tasks.translation.src.scripts.extract_chines
 conda run -n llm python -m unittest tasks.translation.src.core.quality_checker_test
 conda run -n llm python -m unittest tasks.translation.src.core.quality_checker_qc_format_test
 ```
+
+## 2026-12-10 — Translation Studio rewrite
+
+独立应用方案 A 已获用户授权。模块规范与迁移边界见 [Studio specs](../apps/translation-studio/docs/specs/00-architecture.md)，执行计划见 [implementation plan](superpowers/plans/2026-12-10-translation-studio.md)。旧 translation 与旧数据保留；新应用代码不得 import 旧 core，迁移只读，不部署线上。当前处于实现阶段，完成证据以新应用 README 和 task state 为准。

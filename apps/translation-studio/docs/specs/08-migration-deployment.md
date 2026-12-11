@@ -1,0 +1,24 @@
+# Spec 08 — 迁移、运行与 paperbridge 部署
+
+## 只读迁移
+允许根由 `STUDIO_IMPORT_ROOTS` 配置，UI 请求 root_id+relative_path。resolve 后必须仍在 root 内，拒绝 symlink 文件/目录和路径穿越；限制文件数量 10000、单文件 20 MiB。新数据根不得与导入根重叠。
+
+`LegacyImporter(library, roots).preview(root_id,relative_path='')->dict`、`run(...,progress=None,cancelled=None)->dict`。报告 `{id?,files,documents,versions,skipped,errors,warnings}`；errors 逐文件说明，不静默跳过。preview 不写库/报告，不读 credential 文件内容。
+
+支持：
+1. 源 TXT + YAML frontmatter（使用 safe_load，正文非空），依据 metadata 中 pixiv novel_id/user_id、fanbox id/creatorId、规范 document_id；无外部身份时 local + 路径稳定 source_id。可导入单文件或目录。
+2. 原有 `workspaces/*/store/document-revision/<provider>/<creator>/<source>.jsonl`、`candidate/...`、`document-version/...` 与 `refs/.../*.json`。以 current ref 指定 version 的 revision/selections/candidate 关系重建，不猜最新目录。校验所有引用/段哈希；缺失/冲突报告，禁止部分发布。保留所有可解析历史版本及 legacy ID/provenance；current 指向明确版本。重复 workspace 同 document 同版本去重，不同 current 报冲突。
+3. `_bilingual`/`_fixed` 等文件无可靠段对齐时仅报告“未自动选中”，不猜质量或覆盖 current；原件保留。旧 TSV/job/annotate/study 作为源资产报告，暂不自动转换为新的业务结果。
+
+导入按篇事务边界；中止不回滚已导入篇，再运行幂等。保留源路径相对标识及 SHA256；旧目录绝不删除/重命名/移动；API 不提供清空旧数据按钮。大库先 preview，用户选择范围后 run；本次开发只对合成 fixture 运行迁移验证。
+
+## 运行
+新项目 README 包含 Python venv 安装、env.example、服务与 worker 命令、make studio-* 统一入口。生产依赖 FastAPI/uvicorn/httpx/PyYAML，测试 pytest；不继承整仓库 Conda/GPU 环境。CLI `serve,worker,demo`，demo 仅写新根并明确 synthetic。
+
+Dockerfile 非 root，compose api+worker 共享 data volume、只读 legacy mount，env 外置；独立健康检查，worker 无对外监听端口。挂载路径/权限说明清楚。提供 paperbridge nginx location 示例（推荐独立子域，或剥离前缀的 /translation/，静态资源及 API 相对 URL）。不修改 paperbridge 源码和线上配置。
+
+## 备份与恢复
+停止 worker 或快照卷后备份整个 STUDIO_DATA_DIR，包含 library/glossary/jobs DB/packages/uploads/imports；恢复到空新目录。library 事实不依赖 jobs DB；队列 DB 丢失不丢译文，但需重新提交任务。旧项目回滚只需停止新应用，旧目录从未改变。
+
+## 完成标准与已知边界
+合成样本迁移 hash 不变、跨进程队列可恢复、真实本地浏览器通过、CLI/容器配置有效。没有生产凭据时只完成协议级连接器测试，不能声称真实 Pixiv/Fanbox/模型/Drive 已通过。远程 worker 与 SSO、陪读重生成不属首版；保留这些历史数据。
