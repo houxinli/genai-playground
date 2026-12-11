@@ -130,7 +130,8 @@
       {
         "command": "apps/translation-studio/.venv/bin/python -B -m pytest apps/translation-studio/tests -q -p no:cacheprovider",
         "status": "passed",
-        "summary": "64 passed; independent review approved."
+        "summary": "64 passed; independent review approved.",
+        "timestamp": "2026-12-11T06:02:35.105315+00:00"
       }
     ]
   },
