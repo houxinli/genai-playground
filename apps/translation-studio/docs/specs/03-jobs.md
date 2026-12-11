@@ -3,7 +3,7 @@
 ## 任务与状态
 kind：`download, translate, package, upload, import`。状态：`queued → running → succeeded|failed|cancelled`；running 收到取消请求设置 cancel_requested，由 worker 在安全边界退出。failed/cancelled 可显式 retry 回 queued，attempt 递增；succeeded 不自动重做。
 
-`JobQueue(data_dir)` 使用 SQLite WAL 和 busy_timeout。任务字段 `id,kind,payload,status,progress,completed,total,attempt,created_at,updated_at,error,result,cancel_requested,lease_owner,lease_until`。progress 是 UI 消息，error 只允许安全信息。events 按 seq 增序持久化（时间、级别、消息），不存原文或密钥。任务 payload 禁止客户端传 credentials。
+`JobQueue(data_dir)` 使用 APSW 打开 SQLite WAL 并设置 busy_timeout。打开数据库时指定 SQLITE_OPEN_NOFOLLOW，并校验队列及其辅助文件是普通文件。任务字段 `id,kind,payload,status,progress,completed,total,attempt,created_at,updated_at,error,result,cancel_requested,lease_owner,lease_until`。progress 是 UI 消息，error 只允许安全信息。events 按 seq 增序持久化（时间、级别、消息），不存原文或密钥。任务 payload 禁止客户端传 credentials。
 
 ## 接口
 - `enqueue(kind,payload,idempotency_key=None)->dict`，同 key 同 payload 返回原任务；同 key 不同 payload 冲突。

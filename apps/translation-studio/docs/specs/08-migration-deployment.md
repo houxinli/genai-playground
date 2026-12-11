@@ -14,7 +14,7 @@
 导入按篇事务边界；中止不回滚已导入篇，再运行幂等。保留源路径相对标识及 SHA256；旧目录绝不删除/重命名/移动；API 不提供清空旧数据按钮。大库先 preview，用户选择范围后 run；本次开发只对合成 fixture 运行迁移验证。
 
 ## 运行
-新项目 README 包含 Python venv 安装、env.example、服务与 worker 命令、make studio-* 统一入口。生产依赖 FastAPI/uvicorn/httpx/PyYAML，测试 pytest；不继承整仓库 Conda/GPU 环境。CLI `serve,worker,demo`，demo 仅写新根并明确 synthetic。
+新项目 README 包含 Python venv 安装、env.example、服务与 worker 命令、make studio-* 统一入口。生产依赖 FastAPI、uvicorn、httpx、PyYAML 和 APSW，测试使用 pytest；不继承整仓库 Conda/GPU 环境。安装 requirements.txt 时一并安装 APSW wheel，其 SQLite 支持以禁止跟随符号链接的标志打开队列。CLI `serve,worker,demo`，demo 仅写新根并明确 synthetic。
 
 Dockerfile 非 root，compose api+worker 共享 data volume、只读 legacy mount，env 外置；独立健康检查，worker 无对外监听端口。挂载路径/权限说明清楚。提供 paperbridge nginx location 示例（推荐独立子域，或剥离前缀的 /translation/，静态资源及 API 相对 URL）。不修改 paperbridge 源码和线上配置。
 

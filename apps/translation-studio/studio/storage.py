@@ -138,7 +138,12 @@ def file_lock(path: Path) -> Iterator[None]:
     """Hold an exclusive flock on a regular file for the enclosed operation."""
     try:
         with _open_directory(path.parent, create=True) as parent:
-            descriptor = _open_file(parent, path.name, os.O_RDWR | os.O_CREAT)
+            # On Darwin, competing O_CREAT|O_NOFOLLOW opens of a missing lock
+            # can return ENOENT. Elect one creator, then open the existing inode.
+            try:
+                descriptor = _open_file(parent, path.name, os.O_RDWR | os.O_CREAT | os.O_EXCL)
+            except FileExistsError:
+                descriptor = _open_file(parent, path.name, os.O_RDWR)
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX)
                 yield
