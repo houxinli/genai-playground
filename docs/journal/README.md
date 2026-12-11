@@ -145,3 +145,5 @@
 ---
 
 **最后更新**: 2026-06-13
+
+- [2026-12-11 · Translation Studio 最终验收](2026-12-11-translation-studio-verification.md) — 独立工作台、审查闭环与数据保留验证。

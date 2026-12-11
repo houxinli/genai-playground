@@ -48,13 +48,13 @@ Project pyproject.toml, requirements.txt, requirements-dev.txt, README.md, .env.
 - LegacyImporter API exactly spec 08. roots are Paths; root_id is decimal string index; relative_path defaults ''. Results JSON serializable; paths are relative only. Pure preview.
 - All domain exceptions derive StudioError with safe text; ValidationError,NotFoundError,ConflictError.
 
-- [ ] Write library tests: same input dedups; metadata/source revision change; complete publish; missing/empty translations rejected; stale source/base rejects; 2 competing CAS commits one; editing/restore preserve versions; malicious IDs rejected; glossary scoping.
-- [ ] Run focused pytest and observe missing behavior; record RED in report.
-- [ ] Implement canonical storage, Library, QA and settings with atomic/ref locking.
-- [ ] Write migration tests using actual old-style synthetic revision/candidate/version/ref JSONL structures (inspect old schemas and fixtures, never real data). Test reimport idempotence, noncurrent history retention, selected current, missing reference, duplicate conflicting refs, series filename identity, TXT safe YAML, symlink/traversal rejection, no source byte changes. Preview creates no artifacts.
-- [ ] Run migration RED, implement importer/report and verify all focused tests.
-- [ ] Create isolated .venv (Python from /Users/houxinli/Documents/dev/github/houxinli/paperbridge/services/api/.venv/bin/python is available) and install new explicit requirements. Do not change paperbridge venv. Expose console command in pyproject later task owns CLI implementation.
-- [ ] Run full new suite and old baseline `conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider`. Commit coherent Task 1 only. Report test evidence and APIs to controller.
+- [x] Write library tests: same input dedups; metadata/source revision change; complete publish; missing/empty translations rejected; stale source/base rejects; 2 competing CAS commits one; editing/restore preserve versions; malicious IDs rejected; glossary scoping.
+- [x] Run focused pytest and observe missing behavior; record RED in report.
+- [x] Implement canonical storage, Library, QA and settings with atomic/ref locking.
+- [x] Write migration tests using actual old-style synthetic revision/candidate/version/ref JSONL structures (inspect old schemas and fixtures, never real data). Test reimport idempotence, noncurrent history retention, selected current, missing reference, duplicate conflicting refs, series filename identity, TXT safe YAML, symlink/traversal rejection, no source byte changes. Preview creates no artifacts.
+- [x] Run migration RED, implement importer/report and verify all focused tests.
+- [x] Create isolated .venv (Python from /Users/houxinli/Documents/dev/github/houxinli/paperbridge/services/api/.venv/bin/python is available) and install new explicit requirements. Do not change paperbridge venv. Expose console command in pyproject later task owns CLI implementation.
+- [x] Run full new suite and old baseline `conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider`. Commit coherent Task 1 only. Report test evidence and APIs to controller.
 
 ### Task 2: Jobs, downloads, translation, packaging and Drive
 
@@ -69,11 +69,11 @@ Project pyproject.toml, requirements.txt, requirements-dev.txt, README.md, .env.
 - DriveClient API spec 06. `list_uploads(data_dir)->list[dict]` helper optional.
 - Worker maps jobs to library/service calls; missing settings clear failure. `import` payload same as LegacyImporter roots. `translate` payload frozen at enqueue boundary in API (document_id,revision_id,base_version_id,model); worker rechecks. If queue direct tests omit frozen fields Worker snapshots at start only; API always freezes at creation.
 
-- [ ] Write queue tests: atomic claim, expired lease, late worker write rejection, cancel/retry, idempotency mismatch, process restart. Run RED, implement and GREEN.
-- [ ] Write provider fixtures + MockTransport tests: both download sites pagination/limit/auth errors, translation API partial failure and checkpoint resume, stale revision/base at publication, empty/multiline output, glossary freeze, no credential leak; targeted retranslation only calls selected indices and preserves untouched text exactly. Run RED, implement and GREEN.
-- [ ] Write packaging tests: selected order, stale/unpublished blocks, EPUB XML escaping/TOC/spine/mimetype and checksum, replay.
-- [ ] Write Drive tests: refresh token, resumable flow, parent/appProperties, checksum verify, lookup after ambiguous timeout, forged session Location rejected. No real calls. Run RED, implement and GREEN.
-- [ ] Write Worker integration tests: import→translation(fake API)→package→upload(fake Drive); failed job leaves current; cancellation/lease loss checked before effects. Run full new suite and old baseline, commit. Report exact interfaces.
+- [x] Write queue tests: atomic claim, expired lease, late worker write rejection, cancel/retry, idempotency mismatch, process restart. Run RED, implement and GREEN.
+- [x] Write provider fixtures + MockTransport tests: both download sites pagination/limit/auth errors, translation API partial failure and checkpoint resume, stale revision/base at publication, empty/multiline output, glossary freeze, no credential leak; targeted retranslation only calls selected indices and preserves untouched text exactly. Run RED, implement and GREEN.
+- [x] Write packaging tests: selected order, stale/unpublished blocks, EPUB XML escaping/TOC/spine/mimetype and checksum, replay.
+- [x] Write Drive tests: refresh token, resumable flow, parent/appProperties, checksum verify, lookup after ambiguous timeout, forged session Location rejected. No real calls. Run RED, implement and GREEN.
+- [x] Write Worker integration tests: import→translation(fake API)→package→upload(fake Drive); failed job leaves current; cancellation/lease loss checked before effects. Run full new suite and old baseline, commit. Report exact interfaces.
 
 ### Task 3: Authenticated Web app, CLI and deployable delivery
 
@@ -86,15 +86,19 @@ Project pyproject.toml, requirements.txt, requirements-dev.txt, README.md, .env.
 - package downloads use Bearer fetch blob; API limits uploads to 20 MiB (JSON text/file ingestion using browser file reader acceptable). Body size and model length validation. Config only flags/model; no absolute paths.
 - imports POST queues, preview synchronous bounded read-only. GET reports. unknown document/job/package 404.
 
-- [ ] Write TestClient auth, validation, CAS, queue freeze, root traversal and full synthetic happy-path tests. Run RED and implement actual API routes.
-- [ ] Implement all UI pages spec 07 with consistent, polished visual system. No UI framework needed; use ES modules and safe DOM helpers. Provide visible connection states, per-view empty/loading/errors, mobile layout, keyboard focus. Document detail pagination and conflict preserves typed edits. Include author/provider/status filters, batch action selection, jobs polling only while view active.
-- [ ] Write Node tests for filter/search/format/error and edit-state behavior that are independent of DOM. Do not add tests that merely assert HTML strings.
-- [ ] Add CLI, meaningful synthetic demo, package metadata, root Make targets, env docs and Docker/compose. Nonroot container permissions for data volume; credentials optional connectors but mandatory studio access token. Provide curl health/authorized smoke instructions and backup migration steps.
-- [ ] Run new suite, JS tests, old suite, build/install smoke and CLI health. Start API+worker locally on isolated temp demo data; controller performs real browser checks and records results. Commit task after automated tests; browser fixes can follow same task.
+- [x] Write TestClient auth, validation, CAS, queue freeze, root traversal and full synthetic happy-path tests. Run RED and implement actual API routes.
+- [x] Implement all UI pages spec 07 with consistent, polished visual system. No UI framework needed; use ES modules and safe DOM helpers. Provide visible connection states, per-view empty/loading/errors, mobile layout, keyboard focus. Document detail pagination and conflict preserves typed edits. Include author/provider/status filters, batch action selection, jobs polling only while view active.
+- [x] Write Node tests for filter/search/format/error and edit-state behavior that are independent of DOM. Do not add tests that merely assert HTML strings.
+- [x] Add CLI, meaningful synthetic demo, package metadata, root Make targets, env docs and Docker/compose. Nonroot container permissions for data volume; credentials optional connectors but mandatory studio access token. Provide curl health/authorized smoke instructions and backup migration steps.
+- [x] Run new suite, JS tests, old suite, build/install smoke and CLI health. Start API+worker locally on isolated temp demo data; controller performs real browser checks and records results. Commit task after automated tests; browser fixes can follow same task.
 
 ### Final verification
 
-- [ ] Independent whole-branch review against specs, implement material fixes and rerun affected tests.
-- [ ] Real browser desktop and narrow viewport: login, library/search/details/edit/version, import preview/result, jobs, package/download; inspect screenshot and console. Do not use live secrets/data.
-- [ ] Check Docker compose when available; otherwise Python/shell/YAML syntax and explicit untested Docker limitation.
-- [ ] Update plan/task checkpoint/status/journal with actual verification and limitations. Commit only scoped files. Do not merge/deploy/push main. User requested implementation, not publication.
+- [x] Independent whole-branch review against specs, implement material fixes and rerun affected tests.
+- [x] Real browser desktop and narrow viewport: login, library/search/details/edit/version, import preview/result, jobs, package/download; inspect screenshot and console. Do not use live secrets/data.
+- [x] Check Docker compose when available; otherwise Python/shell/YAML syntax and explicit untested Docker limitation.
+- [x] Update plan/task checkpoint/status/journal with actual verification and limitations. Commit only scoped files. Do not merge/deploy/push main. User requested implementation, not publication.
+
+## Completion evidence
+
+Completed on 2026-12-11; review findings resolved, final product e192eed. Controller verification:161 Studio Python+14 Node+554 legacy passed; browser/HTTP smoke passed. See [verification](../../../apps/translation-studio/docs/verification.md). External accounts and Docker/Nginx runtime remain outside performed checks. Isolated branch/worktree retained; no merge, push or deployment.

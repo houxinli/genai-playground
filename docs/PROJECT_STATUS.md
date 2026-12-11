@@ -3,7 +3,11 @@
 > 当前项目状态、组件健康度和开发计划的真相源。
 > 新的 agent / 新的对话优先读这份文档，再进入具体子系统文档。
 
-**最后更新**: 2026-07-18
+**最后更新**: 2026-12-11
+
+## Translation Studio（2026-12-11）
+
+独立翻译工作台已实现并完成本地验收：下载、只读迁移、版本审校、持久任务、API/Agent 翻译、TXT/EPUB 和 Google Drive 上传适配器均有模块 spec。入口见 [运行说明](../apps/translation-studio/README.md)、[模块规范](../apps/translation-studio/docs/specs/00-architecture.md) 和 [验收记录](../apps/translation-studio/docs/verification.md)。旧数据和旧功能分支保留；未部署 paperbridge，实际外部账号与容器运行尚未验收。以下原有状态段落继续描述 legacy translation 路线。
 
 ## Start Here
 

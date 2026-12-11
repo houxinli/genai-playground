@@ -79,3 +79,5 @@ docker compose logs api worker
 独立子域可直接反向代理至环回地址的 Studio API。已有域名可在 TLS server 中采用 [paperbridge nginx 示例](deploy/paperbridge.nginx.conf)，将 /translation/ 前缀剥离后转发。静态资源和 API 使用相对 URL。启用 STUDIO_TRUSTED_HOSTS 时，除保留容器健康检查用的 127.0.0.1 外，也要加入对外主机名。API 配置了独立的 HTTP 健康检查，worker 无对外监听端口，Compose 检查进程，任务页显示实际处理结果。Docker 配置已做静态检查，本地环境未验证容器运行。
 
 [模块与迁移规范](docs/specs/00-architecture.md) · [旧脚本运行手册](../../tasks/translation/README.md)
+
+最终测试、浏览器操作、真实旧库只读抽查，以及实现取舍与代价见 [验收记录](docs/verification.md)。

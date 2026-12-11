@@ -2,7 +2,7 @@
   "schema_version": 1,
   "task_id": "local-20261210-translation-studio",
   "title": "独立翻译工作台重写",
-  "status": "active",
+  "status": "complete",
   "branch": "feat/translation-studio",
   "objective": "模块 spec、只读迁移、持久队列与下载翻译打包上传闭环、Web UI 和部署说明",
   "github": {
@@ -20,7 +20,9 @@
       ".github/workflows/translation-studio.yml",
       "README.md",
       "docs/README.md",
-      "tasks/translation/README.md"
+      "tasks/translation/README.md",
+      "docs/journal/2026-12-11-translation-studio-verification.md",
+      "docs/journal/README.md"
     ],
     "out": [
       "legacy data mutations",
@@ -37,6 +39,11 @@
     {
       "path": "apps/translation-studio/docs/specs/00-architecture.md",
       "purpose": "Approved direction and module specs",
+      "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/verification.md",
+      "purpose": "Final acceptance, decisions and operating bounds",
       "required": true
     }
   ],
@@ -108,7 +115,7 @@
     {
       "id": "S5",
       "title": "复核交付",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "S4"
       ],
@@ -117,36 +124,67 @@
       ]
     }
   ],
-  "next_action": {
-    "step_id": "S5",
-    "instruction": "完成整分支独立复核、必要修正、最终测试与验收记录，保留独立分支交付。",
-    "acceptance": [
-      "Whole-branch review has no unresolved blocking findings",
-      "Final tests and browser evidence recorded"
-    ]
-  },
+  "next_action": null,
   "validation": {
     "required_commands": [
+      "make studio-test",
+      "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
+      "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python scripts/check_docs_drift.py",
       "make agent-validate",
-      "conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
-      "make studio-test"
+      "git diff --check"
     ],
     "last_results": [
       {
         "command": "make studio-test",
         "status": "passed",
-        "summary": "142Python passed onaffbcd0;10Node passed onba5d65c;final full rerun pending.",
-        "timestamp": "2026-12-11T21:27:40.709934+00:00"
+        "summary": "161 Python and 14 Node passed on e192eed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
+        "status": "passed",
+        "summary": "554 passed; inherited SWIG warnings.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python scripts/check_docs_drift.py",
+        "status": "passed",
+        "summary": "Documentation drift check passed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed; completion guard also runs before commit.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "git diff --check",
+        "status": "passed",
+        "summary": "Whitespace checks passed; staged guard also runs before commit.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "Offline wheel build and isolated installation smoke",
+        "status": "passed",
+        "summary": "Declared setuptools build dependency used with Python 3.12; installed API, auth, YAML rejection and seven assets passed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "Local browser and authenticated HTTP acceptance",
+        "status": "passed",
+        "summary": "Auth, editing/history/restore, conflicts, paging, import, EPUB, report navigation, 390/1280 layouts and restart persistence passed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-20261211-web-reviewed-codex",
-    "timestamp": "2026-12-11T21:27:40.709934+00:00",
+    "checkpoint_id": "cp-20261211-studio-complete-codex",
+    "timestamp": "2026-12-11T21:58:35.657972+00:00",
     "agent": "codex",
-    "observed_head": "ba5d65c3f7281a6d421f7aa4cde33ee47464d42e",
-    "summary": "Web task and browser acceptance complete"
+    "observed_head": "e192eed4abbb0a132872bf7bde90c785e5f52da2",
+    "summary": "Standalone Studio delivery complete with acceptance evidence"
   },
   "next_task": null
 }
