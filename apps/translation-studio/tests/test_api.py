@@ -386,3 +386,45 @@ def test_upload_preview_decodes_downloader_txt_without_writing(client, header, p
     saved = ingest(client, **(value | {"source_id": identity or "new-uuid"}))
     detail = client.get(f"{API}/documents/{saved['id']}", headers=AUTH).json()
     assert detail["metadata"] == value["metadata"]
+
+
+@pytest.mark.parametrize("header", [
+    "title: &name 春天\ncaption: *name",
+    "defaults: &fields {title: 春天}\n<<: *fields",
+])
+def test_txt_yaml_alias_rejected_before_construction_in_both_previews(client, settings, monkeypatch, header):
+    from yaml import SafeLoader
+
+    constructions = []
+    original = SafeLoader.construct_document
+
+    def observed(loader, node):
+        constructions.append(True)
+        return original(loader, node)
+
+    monkeypatch.setattr(SafeLoader, "construct_document", observed)
+    filename = "source.txt"
+    text = f"---\n{header}\n---\n庭。"
+    (settings.import_roots[0] / filename).write_text(text)
+    root, = client.get(f"{API}/import-roots", headers=AUTH).json()["items"]
+    uploaded = client.post(f"{API}/imports/parse-txt", headers=AUTH, json={"filename": filename, "text": text})
+    directory = client.post(f"{API}/imports/preview", headers=AUTH, json={"root_id": root["id"], "relative_path": filename})
+    assert constructions == []
+    assert uploaded.status_code == 422 and "别名" in uploaded.json()["detail"]
+    assert directory.status_code == 200
+    report = directory.json()
+    assert report["documents"] == 0 and "别名" in report["errors"][0]["message"]
+
+
+def test_txt_plain_yaml_accepts_quoted_literal_asterisk(client, settings):
+    filename = "spring.txt"
+    text = "---\nnovel_id: 20\nauthor: {id: 10}\ntitle: '*spring'\n---\n庭。"
+    (settings.import_roots[0] / filename).write_text(text)
+    uploaded = client.post(f"{API}/imports/parse-txt", headers=AUTH, json={"filename": filename, "text": text})
+    assert uploaded.status_code == 200
+    assert uploaded.json()["title"] == "*spring"
+    root, = client.get(f"{API}/import-roots", headers=AUTH).json()["items"]
+    queued = client.post(f"{API}/imports", headers=AUTH, json={"root_id": root["id"], "relative_path": filename})
+    assert queued.status_code == 202 and Worker(settings).run_once()
+    doc, = client.get(f"{API}/documents", headers=AUTH).json()["items"]
+    assert (doc["title"], doc["provider"], doc["source_id"]) == ("*spring", "pixiv", "20")

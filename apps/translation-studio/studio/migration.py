@@ -56,6 +56,13 @@ def _metadata_as_json(value: dict) -> dict:
     return metadata
 
 
+class _FrontmatterLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            raise ValidationError("YAML 文件头不支持别名。")
+        return super().compose_node(parent, index)
+
+
 def _parse_txt(content: str) -> tuple[dict, str]:
     content = content.replace("\r\n", "\n").replace("\r", "\n")
     lines = content.splitlines(keepends=True)
@@ -65,7 +72,7 @@ def _parse_txt(content: str) -> tuple[dict, str]:
         if end is None:
             raise ValidationError("YAML 文件头缺少结束标记。")
         try:
-            value = yaml.safe_load("".join(lines[1:end]))
+            value = yaml.load("".join(lines[1:end]), Loader=_FrontmatterLoader)
         except (yaml.YAMLError, RecursionError, ValueError, OverflowError):
             raise ValidationError("无法安全解析 YAML 文件头。") from None
         if value is not None and not isinstance(value, dict):

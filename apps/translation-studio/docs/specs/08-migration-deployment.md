@@ -6,7 +6,7 @@
 `LegacyImporter(library, roots).preview(root_id,relative_path='')->dict`、`run(...,progress=None,cancelled=None)->dict`。报告 `{id?,files,documents,versions,skipped,errors,warnings}`；errors 逐文件说明，不静默跳过。preview 不写库/报告，不读 credential 文件内容。 report.assets 记录已读取文件的根内相对路径与 SHA256。
 
 支持：
-1. 源 TXT + YAML frontmatter（使用 safe_load，正文非空），依据 metadata 中 pixiv novel_id/user_id、fanbox id/creatorId、规范 document_id；无外部身份时 local + 路径稳定 source_id。可导入单文件或目录。
+1. 源 TXT + YAML frontmatter（使用 SafeLoader，正文非空）。上传和目录导入均在构造元数据前拒绝 YAML 别名，包括合并键引用的别名。引号内的星号按普通文字保留，依据 metadata 中 pixiv novel_id/user_id、fanbox id/creatorId、规范 document_id；无外部身份时 local + 路径稳定 source_id。可导入单文件或目录。
 2. 原有 `workspaces/*/store/document-revision/<provider>/<creator>/<source>.jsonl`、`candidate/...`、`document-version/...` 与 `refs/.../*.json`。以 current ref 指定 version 的 revision/selections/candidate 关系重建，不猜最新目录。校验所有引用/段哈希；缺失/冲突报告，禁止部分发布。保留所有可解析历史版本及 legacy ID/provenance；current 指向明确版本。重复 workspace 同 document 同版本去重，不同 current 报冲突。 补齐旧 current 引用后可重放导入。临时选择的旧原文随明确引用修正；如工作台已有独立导入的原文，则保留该原文并按实际 revision 标示译文是否过期。已存在的工作台 current 继续保留。 正文段按旧 ordinal 顺序迁入。旧标题、简介、系列名和标签的译文保存于各版本的 legacy.metadata_translations，并保留旧版本、候选及审计决定的标识。
 3. 旧渲染目录和带`.zh`、`.bilingual`、`.study`、`_fixed` 等标记的派生产物作为资产记录。旧 TSV、任务、陪读版本及其独立引用也原样保留，在报告中标记为未自动转换。翻译的当前引用仅来自翻译通道。
 4. 读取旧实体库 `entities/<scope>/<key>.jsonl`。只将 approved/locked 的全局及作者条目合并到工作台术语；作者的旧 provider:creator 键隔离到相应来源。保留旧实体标识、别名、读音和禁用译名。候选条目及 provider/series/document 作用域记录于报告。译名和旧来源元数据完全相同的条目重复导入会去重，同一作用域的冲突保留工作台已有规则；报告 glossary 字段记录新增、相同、冲突及跳过的数量。
