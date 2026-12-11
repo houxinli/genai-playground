@@ -15,7 +15,7 @@ kind：`download, translate, package, upload, import`。状态：`queued → run
 - `Worker(settings, library=None, queue=None, client=None).run_once()->bool`；CLI worker 循环运行，独立 heartbeat 线程保证 HTTP 等待不丢租约。
 
 ## 语义与恢复
-任务 at-least-once；业务写幂等。translate checkpoint 在新根 `runs/<job_id>/checkpoint.json`，绑定 revision、glossary、model、endpoint 和 source hash。每段成功后原子保存；重试不重复收费已完成段。发布前重新检查 lease/cancel/revision/current expected version。
+任务 at-least-once；业务写幂等。本地业务提交必须在 ownership fence 内：在 SQLite BEGIN IMMEDIATE 内核对未取消且租约仍归本 worker，再执行短小的 JSON/ref 提交并结束事务；领取者不能在这个窗口接管。仅靠“写入前检查一次”或 advisory lock 不足以阻止暂停后复活的旧 worker。网络等待不持有此事务；Drive 依赖远端幂等键与恢复核验。translate checkpoint 在新根 `runs/<job_id>/checkpoint.json`，绑定 revision、glossary、model、endpoint 和 source hash。每段成功后原子保存；重试不重复收费已完成段。发布前重新检查 lease/cancel/revision/current expected version。
 打包与上传用固定任务 ID 输出/收据，崩溃后可重放；Drive 上传须有 appProperties 幂等键和远端查找，不用文件名判断重复。取消不删除已经完成的业务工件。
 
 ## 验收
