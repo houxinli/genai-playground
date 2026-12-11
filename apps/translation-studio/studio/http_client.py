@@ -1,12 +1,37 @@
 """Bounded, sanitized HTTP operations shared by the three connectors."""
 
+import logging
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 import httpx
 
 from .errors import StudioError
+
+
+# HTTPX logs complete request URLs at INFO. HTTP core DEBUG traces can also
+# include headers (e.g. Location). Filter only the current Studio request;
+# concurrent, unrelated users of these libraries keep their usual diagnostics.
+_private_request = ContextVar("studio_private_http_request", default=False)
+
+
+def _allow_transport_log(record):
+    return not _private_request.get()
+
+
+for logger_name in (
+    "httpx",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+    "hpack.hpack",
+    "hpack.table",
+):
+    logging.getLogger(logger_name).addFilter(_allow_transport_log)
 
 
 class ConnectorError(StudioError):
@@ -51,8 +76,12 @@ def request(client, method, url, *, attempts=3, timeout=30, accepted=(), before_
     for attempt in range(attempts):
         if before_request is not None:
             before_request()
+        token = _private_request.set(True)
         try:
-            response = client.request(method, url, timeout=timeout, follow_redirects=False, **kwargs)
+            try:
+                response = client.request(method, url, timeout=timeout, follow_redirects=False, **kwargs)
+            finally:
+                _private_request.reset(token)
         except (httpx.InvalidURL, ValueError, UnicodeError):
             raise ConnectorError("服务地址或认证配置无效。") from None
         except httpx.TransportError:

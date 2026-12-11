@@ -19,7 +19,7 @@
 Dockerfile 非 root，compose api+worker 共享 data volume、只读 legacy mount，env 外置；独立健康检查，worker 无对外监听端口。挂载路径/权限说明清楚。提供 paperbridge nginx location 示例（推荐独立子域，或剥离前缀的 /translation/，静态资源及 API 相对 URL）。不修改 paperbridge 源码和线上配置。
 
 ## 备份与恢复
-停止 worker 或快照卷后备份整个 STUDIO_DATA_DIR，包含 library/glossary/jobs DB/packages/uploads/imports；恢复到空新目录。library 事实不依赖 jobs DB；队列 DB 丢失不丢译文，但需重新提交任务。旧项目回滚只需停止新应用，旧目录从未改变。
+停止 worker 或快照卷后备份整个 STUDIO_DATA_DIR，包含 library/glossary/jobs DB/bundles/packages/uploads/imports；恢复到空新目录。library 事实不依赖 jobs DB；队列 DB 丢失不丢译文，但需重新提交任务。旧项目回滚只需停止新应用，旧目录从未改变。
 
 ## 完成标准与已知边界
 合成样本迁移 hash 不变、跨进程队列可恢复、真实本地浏览器通过、CLI/容器配置有效。没有生产凭据时只完成协议级连接器测试，不能声称真实 Pixiv/Fanbox/模型/Drive 已通过。远程 worker 与 SSO、陪读重生成不属首版；保留这些历史数据。

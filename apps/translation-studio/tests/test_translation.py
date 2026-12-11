@@ -57,7 +57,10 @@ def test_targeted_and_bundle(tmp_path):
     bundle = export_bundle(lib, did)
     version = import_result(
         lib,
-        {k: bundle[k] for k in ("schema_version", "document_id", "revision_id", "base_version_id")}
+        {
+            k: bundle[k]
+            for k in ("bundle_id", "schema_version", "document_id", "revision_id", "base_version_id")
+        }
         | {"producer": "Agent", "translations": ["  一", "二", "三"]},
     )
     new = svc.translate(did, base_version_id=version["id"], segment_indices=[1], **args)
@@ -111,7 +114,9 @@ def test_invalid_targeted_indices_make_no_call(tmp_path, indices):
 def test_explicit_null_base_and_invalid_agent_result(tmp_path):
     lib, did, svc, args = setup(tmp_path, lambda _: pytest.fail("unexpected API call"))
     bundle = export_bundle(lib, did)
-    result = {k: bundle[k] for k in ("schema_version", "document_id", "revision_id", "base_version_id")}
+    result = {
+        k: bundle[k] for k in ("bundle_id", "schema_version", "document_id", "revision_id", "base_version_id")
+    }
     result.update(producer="Agent", translations=["甲", "乙", "丙"])
     for bad in (dict(result, translations=["不全"]), dict(result, producer={"run_id": "forged"})):
         with pytest.raises(StudioError):
@@ -120,3 +125,28 @@ def test_explicit_null_base_and_invalid_agent_result(tmp_path):
     with pytest.raises(ConflictError):
         svc.translate(did, base_version_id=None, **args)
     assert lib.get_document(did)["current_version_id"] == version["id"]
+
+
+def test_agent_result_uses_specific_issued_glossary(tmp_path):
+    lib, did, svc, args = setup(tmp_path, lambda _: pytest.fail("unexpected HTTP"))
+
+    def glossary(value):
+        return lib.set_glossary([{"scope": "global", "source": "甲", "target": value}])
+
+    frozen = glossary("一")
+    first = export_bundle(lib, did)
+    glossary("二")
+    second = export_bundle(lib, did)
+    assert first["bundle_id"] != second["bundle_id"] and first["revision_id"] == second["revision_id"]
+    result = {
+        k: first[k] for k in ("bundle_id", "schema_version", "document_id", "revision_id", "base_version_id")
+    }
+    result.update(producer="Agent", translations=["甲", "乙", "丙"])
+    for bad in (
+        {k: v for k, v in result.items() if k != "bundle_id"},
+        dict(result, bundle_id="a" * 64),
+        dict(result, revision_id="a" * 64),
+    ):
+        with pytest.raises(StudioError):
+            import_result(lib, bad)
+    assert import_result(lib, result)["glossary_snapshot"] == frozen

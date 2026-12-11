@@ -12,7 +12,7 @@ from .errors import ConflictError, ValidationError
 from .http_client import ConnectorError, client_scope, json_object, request
 from .job_inputs import validate_indices
 from .qa import check_translation
-from .storage import atomic_write_json, digest_json, read_json, require_id
+from .storage import atomic_write_json, digest_json, file_lock, read_json, require_id, write_immutable
 
 _UNSET = object()
 _SYSTEM = (
@@ -23,7 +23,7 @@ _SYSTEM = (
 
 def export_bundle(library, document_id):
     doc = library.get_document(document_id)
-    return {
+    core = {
         "schema_version": 1,
         "document_id": document_id,
         "revision_id": doc["revision_id"],
@@ -31,10 +31,25 @@ def export_bundle(library, document_id):
         "segments": [{k: s[k] for k in ("index", "id", "source")} for s in doc["segments"]],
         "glossary": library.resolve_glossary(doc["creator_id"], doc["provider"]),
     }
+    bundle_id = digest_json(core)
+    root = library.data_dir / "bundles"
+    with file_lock(root / ".locks" / bundle_id):
+        write_immutable(root / f"{bundle_id}.json", core)
+    return {**core, "bundle_id": bundle_id}
 
 
 def import_result(library, result):
-    fields = {"schema_version", "document_id", "revision_id", "base_version_id", "translations", "producer"}
+    if not isinstance(result, dict) or "bundle_id" not in result:
+        raise ValidationError("Agent 结果缺少已导出任务包的 bundle_id。")
+    fields = {
+        "bundle_id",
+        "schema_version",
+        "document_id",
+        "revision_id",
+        "base_version_id",
+        "translations",
+        "producer",
+    }
     if (
         not isinstance(result, dict)
         or set(result) != fields
@@ -42,6 +57,16 @@ def import_result(library, result):
         or result["schema_version"] != 1
     ):
         raise ValidationError("Agent 结果格式无效。")
+    bundle_id = require_id(result["bundle_id"])
+    try:
+        bundle = read_json(library.data_dir / "bundles" / f"{bundle_id}.json")
+    except FileNotFoundError:
+        raise ValidationError("找不到已导出的任务包，请检查 bundle_id。") from None
+    if digest_json(bundle) != bundle_id or any(
+        bundle[key] != result[key]
+        for key in ("schema_version", "document_id", "revision_id", "base_version_id")
+    ):
+        raise ConflictError("Agent 结果与已导出的任务包不一致。")
     # Agent provenance is informational, never a worker recovery marker.
     producer = result["producer"]
     if not (
@@ -58,6 +83,7 @@ def import_result(library, result):
         result["translations"],
         expected_version_id=result["base_version_id"],
         producer=producer,
+        glossary_snapshot=bundle["glossary"],
     )
 
 
@@ -140,8 +166,7 @@ class TranslationService:
 
         def save(state):
             active()
-            with self.commit_guard():
-                atomic_write_json(path, state)
+            atomic_write_json(path, state, commit_guard=self.commit_guard)
 
         active()
         try:
@@ -237,12 +262,12 @@ class TranslationService:
             "usage": state["usage"],
             "cost": "unknown",
         }
-        with self.commit_guard():
-            return self.library.publish(
-                document_id,
-                binding["revision_id"],
-                translated,
-                expected_version_id=base_version_id,
-                producer=producer,
-                glossary_snapshot=state["glossary"],
-            )
+        return self.library.publish(
+            document_id,
+            binding["revision_id"],
+            translated,
+            expected_version_id=base_version_id,
+            producer=producer,
+            glossary_snapshot=state["glossary"],
+            commit_guard=self.commit_guard,
+        )

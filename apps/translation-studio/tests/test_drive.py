@@ -66,6 +66,7 @@ def test_refresh_upload_ambiguous_recovery(tmp_path):
                     "id": "file",
                     "name": path.name,
                     "size": "9",
+                    "trashed": False,
                     "parents": ["folder_id"],
                     "appProperties": {"package_id": manifest["id"], "sha256": manifest["sha256"]},
                     "md5Checksum": hashlib.md5(b"synthetic").hexdigest(),
@@ -122,6 +123,7 @@ def test_replay_conflict_uses_durable_id_despite_list_delay(tmp_path):
             200,
             json={
                 "id": "reserved",
+                "trashed": False,
                 "parents": ["folder_id"],
                 "size": "9",
                 "md5Checksum": hashlib.md5(b"synthetic").hexdigest(),
@@ -168,6 +170,7 @@ def test_concurrent_jobs_only_publish_one_cloud_object(tmp_path):
             200,
             json={
                 "id": creates[0],
+                "trashed": False,
                 "parents": ["folder_id"],
                 "size": "9",
                 "md5Checksum": hashlib.md5(b"synthetic").hexdigest(),
@@ -194,6 +197,7 @@ def test_receipt_requires_expected_parent_and_properties(tmp_path):
                 "files": [
                     {
                         "id": "file",
+                        "trashed": False,
                         "parents": ["elsewhere"],
                         "size": "9",
                         "md5Checksum": hashlib.md5(b"synthetic").hexdigest(),
@@ -229,6 +233,7 @@ def test_partial_upload_resumes_at_acknowledged_offset(tmp_path):
             200,
             json={
                 "id": "reserved",
+                "trashed": False,
                 "parents": ["folder_id"],
                 "size": "9",
                 "md5Checksum": hashlib.md5(b"synthetic").hexdigest(),
@@ -239,3 +244,77 @@ def test_partial_upload_resumes_at_acknowledged_offset(tmp_path):
     svc, path, manifest, receipt = setup_drive(tmp_path, handler)
     assert svc.upload(path, manifest, receipt_path=receipt)["file_id"] == "reserved"
     assert chunks == [b"synthetic", b"hetic"]
+
+
+def test_cancellation_between_401_and_retry_stops_remote_io(tmp_path):
+    cancelled = False
+    calls = []
+
+    def handler(r):
+        nonlocal cancelled
+        calls.append((r.method, r.url.path))
+        if r.url.path.endswith("/generateIds"):
+            return httpx.Response(200, json={"ids": ["reserved"]})
+        if r.url.path.endswith("/files") and r.method == "GET":
+            return httpx.Response(200, json={"files": []})
+        if r.url.path == "/token":
+            return httpx.Response(200, json={"access_token": "fresh"})
+        if r.method == "POST":
+            return httpx.Response(200, headers={"Location": "https://www.googleapis.com/resume"})
+        cancelled = True
+        return httpx.Response(401)
+
+    svc, path, manifest, receipt = setup_drive(tmp_path, handler)
+    svc.cancelled = lambda: cancelled
+    with pytest.raises(StudioError):
+        svc.upload(path, manifest, receipt_path=receipt)
+    assert calls.count(("PUT", "/resume")) == 1 and ("POST", "/token") not in calls
+    assert not receipt.exists()
+
+
+def test_409_rejects_trashed_reserved_file(tmp_path):
+    def handler(r):
+        if r.url.path.endswith("/generateIds"):
+            return httpx.Response(200, json={"ids": ["reserved"]})
+        if r.url.path.endswith("/files/reserved"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "reserved",
+                    "trashed": True,
+                    "parents": ["folder_id"],
+                    "size": "9",
+                    "md5Checksum": hashlib.md5(b"synthetic").hexdigest(),
+                    "appProperties": {"package_id": manifest["id"], "sha256": manifest["sha256"]},
+                },
+            )
+        if r.method == "GET":
+            return httpx.Response(200, json={"files": []})
+        return httpx.Response(409)
+
+    svc, path, manifest, receipt = setup_drive(tmp_path, handler)
+    with pytest.raises(StudioError):
+        svc.upload(path, manifest, receipt_path=receipt)
+    assert not receipt.exists()
+
+
+def test_httpx_logging_hides_private_session(tmp_path, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="httpx")
+
+    def handler(r):
+        if r.url.path.endswith("/generateIds"):
+            return httpx.Response(200, json={"ids": ["reserved"]})
+        if r.method == "GET":
+            return httpx.Response(200, json={"files": []})
+        if r.method == "POST":
+            return httpx.Response(
+                200, headers={"Location": "https://www.googleapis.com/session?upload_id=private-marker"}
+            )
+        return httpx.Response(403)
+
+    svc, path, manifest, receipt = setup_drive(tmp_path, handler)
+    with pytest.raises(StudioError):
+        svc.upload(path, manifest, receipt_path=receipt)
+    assert "private-marker" not in caplog.text

@@ -110,8 +110,7 @@ class Worker:
             client = DownloadClient(self.settings, self.client, cancelled=cancelled)
             saved = 0
             for source in client.fetch(**payload):
-                with guard():
-                    self.library.ingest(source)
+                self.library.ingest(source, commit_guard=guard)
                 saved += 1
                 progress(saved + len(client.failures), payload.get("limit", 20), "已保存下载的作品。")
             total = saved + len(client.failures)

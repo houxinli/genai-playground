@@ -11,7 +11,7 @@
 - GET `/health`（只返回 ok）；GET `/api/v1/config`；GET `/api/v1/dashboard`。
 - GET/POST `/api/v1/documents`（POST 是 SourceInput），GET `/documents/{id}`，GET `/documents/{id}/versions/{version}`。
 - PATCH `/documents/{id}/segments/{index}` body `{text,expected_version_id}`；POST `/documents/{id}/restore` `{version_id,expected_version_id}`。
-- GET `/documents/{id}/bundle`；POST `/documents/{id}/result` result JSON。
+- GET `/documents/{id}/bundle`；POST `/documents/{id}/result` 接收 result JSON。导出的 v1 包与结果均含必填的 bundle_id。结果中的作品 ID 必须与路由匹配，服务端按已签发包核验术语及版本上下文。
 - GET/PUT `/glossary`（PUT `{items:[...]}`）。
 - GET/POST `/jobs`（POST `{kind,payload,idempotency_key?}`），GET `/jobs/{id}`, GET `/jobs/{id}/events`, POST `/jobs/{id}/cancel`, POST `/jobs/{id}/retry`。
 - GET `/import-roots`，POST `/imports/preview` `{root_id,relative_path}`，POST `/imports` 同 body（返回 import job）；GET `/imports` 历史报告。

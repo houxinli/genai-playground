@@ -303,8 +303,7 @@ class LegacyImporter:
                         report.data["skipped"] += 1
                     elif not has_cancelled():
                         if persist:
-                            with self._commit_guard():
-                                self.library.ingest(source)
+                            self.library.ingest(source, commit_guard=self._commit_guard)
                         documents.add(identity)
                 except ValidationError as exc:
                     report.error(path, str(exc))
@@ -353,6 +352,5 @@ class LegacyImporter:
         if persist:
             report_id = uuid4().hex
             report.data.update(id=report_id, created_at=utc_now())
-            with self._commit_guard():
-                atomic_write_json(self._reports_dir / f"{report_id}.json", report.data)
+            atomic_write_json(self._reports_dir / f"{report_id}.json", report.data, commit_guard=self._commit_guard)
         return report.data

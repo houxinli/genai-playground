@@ -11,7 +11,7 @@ from .config import validate_disjoint_paths
 from .errors import ConflictError, NotFoundError, ValidationError
 from .qa import check_translation
 from .storage import atomic_write_json, canonical_json, digest_json, file_lock, read_json, require_id, utc_now
-from .storage import write_immutable
+from .storage import json_batch
 
 _PROVIDERS = {"pixiv", "fanbox", "local"}
 _ID = re.compile(r"[0-9a-f]{64}")
@@ -160,23 +160,23 @@ class Library:
             raise NotFoundError("找不到原文版本。") from None
 
     @staticmethod
-    def _select(directory: Path, version: dict) -> None:
-        atomic_write_json(directory / "current.json", {
+    def _select(directory: Path, version: dict, *, write=atomic_write_json) -> None:
+        write(directory / "current.json", {
             "version_id": version["id"], "revision_id": version["revision_id"], "updated_at": utc_now(),
         })
 
     @staticmethod
-    def _write_revision(directory: Path, revision: dict) -> None:
-        write_immutable(directory / "source" / f"{revision['id']}.json", revision)
+    def _write_revision(directory: Path, revision: dict, batch) -> None:
+        batch.immutable(directory / "source" / f"{revision['id']}.json", revision)
 
     @staticmethod
-    def _set_revision(directory: Path, revision: dict, *, legacy_source_provisional: bool = False) -> dict:
+    def _set_revision(directory: Path, revision: dict, batch, *, legacy_source_provisional: bool = False) -> dict:
         summary = {key: revision[key] for key in ("provider", "creator_id", "source_id", "title")}
         summary.update(
             id=revision["document_id"], revision_id=revision["id"], segment_count=len(revision["segments"]),
             updated_at=utc_now(), legacy_source_provisional=legacy_source_provisional,
         )
-        atomic_write_json(directory / "document.json", summary)
+        batch.write(directory / "document.json", summary)
         return summary
 
     @staticmethod
@@ -188,18 +188,18 @@ class Library:
         result.pop("legacy_source_provisional", None)
         return result
 
-    def ingest(self, source: dict) -> dict:
+    def ingest(self, source: dict, *, commit_guard=nullcontext) -> dict:
         """Save the source revision and advance the source pointer under its document lock."""
         revision = _source_revision(source)
         directory = self._directory(revision["document_id"])
-        with file_lock(directory / ".lock"):
-            self._write_revision(directory, revision)
+        with file_lock(directory / ".lock"), json_batch(commit_guard) as batch:
+            self._write_revision(directory, revision, batch)
             try:
                 summary = self._summary(directory)
             except NotFoundError:
                 summary = None
             if not summary or summary["revision_id"] != revision["id"] or summary.get("legacy_source_provisional"):
-                summary = self._set_revision(directory, revision)
+                summary = self._set_revision(directory, revision, batch)
             return self._with_current(summary, self._current(directory))
 
     def list_documents(self) -> list[dict]:
@@ -269,7 +269,7 @@ class Library:
             raise ConflictError("当前译文版本已改变，请刷新作品。")
 
     @staticmethod
-    def _write_version(directory: Path, core: dict, *, created_at: str | None = None) -> dict:
+    def _write_version(directory: Path, core: dict, batch, *, created_at: str | None = None) -> dict:
         version_id = digest_json(core)
         path = directory / "versions" / f"{version_id}.json"
         try:
@@ -277,12 +277,12 @@ class Library:
         except FileNotFoundError:
             stored = None
         version = {"id": version_id, **core, "created_at": created_at or (stored or {}).get("created_at") or utc_now()}
-        write_immutable(path, version)
+        batch.immutable(path, version)
         return version
 
     def _publish(
         self, directory: Path, revision: dict, translations: list[str], expected_version_id: str | None,
-        producer: str | dict, glossary_snapshot: list[dict] | None, *, manual: bool = False,
+        producer: str | dict, glossary_snapshot: list[dict] | None, *, manual: bool = False, commit_guard=nullcontext,
     ) -> dict:
         core = _version_core(revision, translations, producer, glossary_snapshot, expected_version_id, manual=manual)
         if expected_version_id:
@@ -290,8 +290,9 @@ class Library:
             repeated = {**core, "parent_version_id": previous["parent_version_id"]}
             if digest_json(repeated) == expected_version_id:
                 return previous
-        version = self._write_version(directory, core)
-        self._select(directory, version)
+        with json_batch(commit_guard) as batch:
+            version = self._write_version(directory, core, batch)
+            self._select(directory, version, write=batch.write)
         return version
 
     def publish(
@@ -303,6 +304,7 @@ class Library:
         expected_version_id: str | None,
         producer: str | dict,
         glossary_snapshot: list[dict] | None = None,
+        commit_guard=nullcontext,
     ) -> dict:
         """Publish a complete version only if both source and current still match."""
         directory = self._directory(document_id, existing=True)
@@ -312,7 +314,8 @@ class Library:
                 raise ConflictError("原文已改变，请使用最新原文。")
             self._check_current(directory, expected_version_id)
             revision = self._revision(directory, revision_id)
-            return self._publish(directory, revision, translations, expected_version_id, producer, glossary_snapshot)
+            return self._publish(directory, revision, translations, expected_version_id, producer, glossary_snapshot,
+                                 commit_guard=commit_guard)
 
     def edit(self, document_id: str, index: int, text: str, expected_version_id: str) -> dict:
         """Apply one edit through the same revision, CAS, and QA gates as publish."""
@@ -403,10 +406,10 @@ class Library:
             return list(rules.values()), outcomes
 
         if persist:
-            with commit_guard(), file_lock(self.data_dir / ".glossary.lock"):
+            with file_lock(self.data_dir / ".glossary.lock"):
                 rules, outcomes = merge(self.get_glossary())
                 if "added" in outcomes:
-                    atomic_write_json(self.data_dir / "glossary.json", rules)
+                    atomic_write_json(self.data_dir / "glossary.json", rules, commit_guard=commit_guard)
         else:
             _, outcomes = merge(self.get_glossary())
         return outcomes
@@ -439,24 +442,26 @@ class Library:
         selected = imported_ids.get(current_version_id) if current_version_id else None
         legacy_revision_ids = {revision["id"] for revision in revisions.values()}
 
-        with commit_guard(), file_lock(directory / ".lock"):
+        with file_lock(directory / ".lock"), json_batch(commit_guard) as batch:
             for revision in revisions.values():
-                self._write_revision(directory, revision)
+                self._write_revision(directory, revision, batch)
+            selected_version = None
             for core, created_at in prepared:
-                self._write_version(directory, core, created_at=created_at)
+                version = self._write_version(directory, core, batch, created_at=created_at)
+                if version["id"] == selected:
+                    selected_version = version
             current = self._current(directory).get("version_id")
             try:
                 summary = self._summary(directory)
             except NotFoundError:
-                summary = self._set_revision(directory, latest, legacy_source_provisional=not selected)
+                summary = self._set_revision(directory, latest, batch, legacy_source_provisional=not selected)
             published_stale = False
-            if selected and not current:
+            if selected_version is not None and not current:
                 # Older manifests lack the marker. An exact match identifies a known legacy source revision.
                 provisional = summary.get("legacy_source_provisional", summary["revision_id"] in legacy_revision_ids)
                 if provisional:
-                    summary = self._set_revision(directory, latest)
-                selected_version = self.get_version(document_id, selected)
-                self._select(directory, selected_version)
+                    summary = self._set_revision(directory, latest, batch)
+                self._select(directory, selected_version, write=batch.write)
                 published_stale = selected_version["revision_id"] != summary["revision_id"]
             preserved_current = bool(selected and current and current != selected)
             return {

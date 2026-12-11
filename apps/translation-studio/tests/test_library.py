@@ -275,3 +275,29 @@ def test_symlinked_storage_files_are_rejected(tmp_path, library, source, kind):
     assert link.is_symlink()
     assert original.read_bytes() == before
     assert sorted(legacy.iterdir()) == [original]
+
+
+def test_cancelled_publication_discards_all_staged_files(tmp_path):
+    from contextlib import contextmanager
+    from studio.errors import ConflictError
+    from studio.library import Library
+
+    lib = Library(tmp_path)
+    doc = lib.ingest({"provider":"local","creator_id":"me","source_id":"1","title":"合成","text":"甲"})
+    root = tmp_path / "library" / doc["id"]
+
+    @contextmanager
+    def reject_commit():
+        # Both files have been serialized, flushed and hidden before the ownership check.
+        assert len(list(root.rglob(".write-*"))) == 2
+        assert not (root / "current.json").exists()
+        assert not list((root / "versions").glob("*.json"))
+        raise ConflictError("lease lost")
+        yield
+
+    with pytest.raises(ConflictError):
+        lib.publish(doc["id"], doc["revision_id"], ["译"], expected_version_id=None,
+                    producer="test", commit_guard=reject_commit)
+    assert not list(root.rglob(".write-*"))
+    assert not list((root / "versions").glob("*.json"))
+    assert lib.get_document(doc["id"])["current_version_id"] is None

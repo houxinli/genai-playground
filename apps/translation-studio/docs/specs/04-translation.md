@@ -9,7 +9,7 @@ API 路线每篇顺序逐段调用 chat/completions；prompt 携带标题、相�
 可选 segment_indices 为唯一、有效的 0-based 段号列表；空列表拒绝。只有同当前 revision 的完整已发布版本才能定向重译。只调用选中段，其余译文从冻结 base version 逐字复制；发布仍检查完整性和 expected current。无 segment_indices 时翻译全文。单段失败保留当前版本，成功后产生新完整版本；不原地修改已发布版本。
 
 ## Agent 交换
-GET bundle 返回 `{schema_version:1,document_id,revision_id,base_version_id,segments:[{index,id,source}],glossary}`；result `{schema_version:1,document_id,revision_id,base_version_id,translations:[str],producer}`。导入检查原文 revision、base version、全部非空段、段数及 producer；经过同一 QA/publish，不允许 Agent 直接覆盖文件。UI 可下载 bundle、选择 result JSON 导入。
+GET bundle 返回 `{schema_version:1,bundle_id,document_id,revision_id,base_version_id,segments:[{index,id,source}],glossary}`；result `{schema_version:1,bundle_id,document_id,revision_id,base_version_id,translations:[str],producer}`。bundle_id 为其余导出字段的规范 JSON SHA256。服务端将每次导出内容不可变地保存于 bundles/<bundle_id>.json，相同原文及 base 在不同术语快照下可分别导出。结果必须回传已签发的 bundle_id，导入时核验内容摘要及对应的作品、revision、base，以该包冻结的术语发布。缺少或未知的包 ID 明确报错。导入检查原文 revision、base version、全部非空段、段数及 producer；经过同一 QA/publish，不允许 Agent 直接覆盖文件。UI 可下载 bundle、选择 result JSON 导入。
 
 ## QA 与发布
 确定性 QA 作为同一模块输出每段 `{code,severity,message}`：空译文、假名残留、与源相同、长度异常、拒绝模板。空译文/结构不符阻断；其余 warning 保留供审校，不能声称零 warning 等于准确。人工编辑同样执行 QA。

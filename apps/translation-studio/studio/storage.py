@@ -6,7 +6,7 @@ import os
 import re
 import stat
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -91,46 +91,83 @@ def read_json(path: Path) -> Any:
         raise StudioError("工作台数据无法读取。") from None
 
 
-def atomic_write_json(path: Path, value: Any) -> None:
-    """Write and fsync a complete object before replacing its destination through a protected directory."""
-    data = canonical_json(value) + b"\n"
-    try:
-        with _open_directory(path.parent, create=True) as parent:
+class _PreparedJSON:
+    """Stage files under pinned parent directories before taking the queue write lock."""
+
+    def __init__(self, stack: ExitStack):
+        self.stack = stack
+        self.parents = {}
+        self.pending = {}
+
+    def write(self, path: Path, value: Any):
+        data = canonical_json(value) + b"\n"
+        if path.parent not in self.parents:
+            self.parents[path.parent] = self.stack.enter_context(_open_directory(path.parent, create=True))
+        parent = self.parents[path.parent]
+        temporary = f".write-{uuid4().hex}"
+        descriptor = _open_file(parent, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+
+        def discard():
+            try:
+                os.unlink(temporary, dir_fd=parent)
+            except FileNotFoundError:
+                pass
+
+        self.stack.callback(discard)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.pending[path] = parent, temporary
+
+    def immutable(self, path: Path, value: dict):
+        if path in self.pending:
+            existing = read_json(path.parent / self.pending[path][1])
+        else:
+            try:
+                existing = read_json(path)
+            except FileNotFoundError:
+                self.write(path, value)
+                return
+        if canonical_json(existing) != canonical_json(value):
+            raise ConflictError("同一对象 ID 对应不同内容。")
+
+    def commit(self):
+        for path, (parent, _) in self.pending.items():
             try:
                 mode = os.stat(path.name, dir_fd=parent, follow_symlinks=False).st_mode
             except FileNotFoundError:
-                pass
-            else:
-                if not stat.S_ISREG(mode):
-                    raise ValidationError("工作台文件必须是普通文件。")
+                continue
+            if not stat.S_ISREG(mode):
+                raise ValidationError("工作台文件必须是普通文件。")
+        for path, (parent, temporary) in self.pending.items():
+            os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+        for directory in self.parents.values():
+            os.fsync(directory)
 
-            temporary = f".write-{uuid4().hex}"
-            descriptor = _open_file(parent, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-            try:
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(data)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
-                os.fsync(parent)
-            finally:
-                try:
-                    os.unlink(temporary, dir_fd=parent)
-                except FileNotFoundError:
-                    pass
+
+@contextmanager
+def json_batch(commit_guard=nullcontext):
+    """Call under the object's flock. Fence ownership only for final replacements."""
+    try:
+        with ExitStack() as stack:
+            batch = _PreparedJSON(stack)
+            yield batch
+            with commit_guard():
+                batch.commit()
     except OSError:
         raise StudioError("工作台数据无法写入。") from None
 
 
+def atomic_write_json(path: Path, value: Any, *, commit_guard=nullcontext) -> None:
+    with json_batch(commit_guard) as batch:
+        batch.write(path, value)
+
+
 def write_immutable(path: Path, value: dict) -> None:
     """Create an object under its owner's lock, or confirm identical existing content."""
-    try:
-        existing = read_json(path)
-    except FileNotFoundError:
-        atomic_write_json(path, value)
-    else:
-        if canonical_json(existing) != canonical_json(value):
-            raise ConflictError("同一对象 ID 对应不同内容。")
+    with json_batch() as batch:
+        batch.immutable(path, value)
 
 
 @contextmanager

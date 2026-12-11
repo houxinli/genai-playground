@@ -35,6 +35,7 @@ def test_import_translate_package_upload(tmp_path):
             200,
             json={
                 "id": "remote",
+                "trashed": False,
                 "parents": ["folder"],
                 "appProperties": handler.props,
                 "md5Checksum": hashlib.md5(r.content).hexdigest(),
@@ -154,3 +155,46 @@ def test_partial_download_replay_and_new_source_revision(tmp_path):
     text = "合成二"
     latest = download()
     assert latest["id"] == first["id"] and latest["revision_id"] != first["revision_id"]
+
+
+def test_waiting_for_document_lock_keeps_queue_available(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from contextlib import contextmanager
+    from threading import Event
+    from studio import library as library_module
+    from studio.storage import file_lock
+
+    cfg = Settings(data_dir=tmp_path, llm_model="model", llm_api_key="private")
+    transport = httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"choices": [{"message": {"content": "译"}}]})
+    )
+    worker = Worker(cfg, client=httpx.Client(transport=transport))
+    doc = worker.library.ingest(
+        {"provider": "local", "creator_id": "me", "source_id": "1", "title": "一", "text": "一"}
+    )
+    q = worker.queue
+    j = q.enqueue("translate", {"document_id": doc["id"]})
+    q.claim("peer")
+    translating = q.enqueue("translate", {"document_id": doc["id"]})
+    waiting = Event()
+
+    @contextmanager
+    def observed_lock(path):
+        waiting.set()
+        with file_lock(path):
+            yield
+
+    monkeypatch.setattr(library_module, "file_lock", observed_lock)
+    with ThreadPoolExecutor(3) as pool:
+        with file_lock(tmp_path / "library" / doc["id"] / ".lock"):
+            running = pool.submit(worker.run_once)
+            assert waiting.wait(2)
+            unrelated = [
+                pool.submit(q.heartbeat, j["id"], "peer"),
+                pool.submit(q.enqueue, "upload", {"package_id": "a" * 64}),
+            ]
+            done, _ = wait(unrelated, timeout=0.8)
+        assert len(done) == 2
+        for future in unrelated:
+            future.result()
+        assert running.result() and q.get(translating["id"])["status"] == "succeeded"

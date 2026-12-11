@@ -14,13 +14,13 @@ from .storage import atomic_write_json, digest_json, file_lock, read_json, requi
 
 _FILES = "https://www.googleapis.com/drive/v3/files"
 _UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
-_FIELDS = "id,name,parents,appProperties,size,md5Checksum"
+_FIELDS = "id,name,parents,appProperties,size,md5Checksum,trashed"
 _SESSION_HOSTS = {"www.googleapis.com", "content.googleapis.com", "upload.googleapis.com"}
 
 
 class _Session:
-    def __init__(self, settings, client):
-        self.settings, self.client = settings, client
+    def __init__(self, settings, client, active):
+        self.settings, self.client, self.active = settings, client, active
         self.token = settings.google_access_token
         self.refreshed = False
         if not self.token:
@@ -39,7 +39,15 @@ class _Session:
             "client_secret": cfg.google_client_secret,
             "refresh_token": cfg.google_refresh_token,
         }
-        result = json_object(request(self.client, "POST", "https://oauth2.googleapis.com/token", data=data))
+        result = json_object(
+            request(
+                self.client,
+                "POST",
+                "https://oauth2.googleapis.com/token",
+                data=data,
+                before_request=self.active,
+            )
+        )
         token = result.get("access_token")
         if not isinstance(token, str) or not token:
             raise ConnectorError("authentication_required：Drive 未签发访问令牌。")
@@ -56,6 +64,7 @@ class _Session:
                 method,
                 url,
                 headers={**(headers or {}), "Authorization": "Bearer " + self.token},
+                before_request=self.active,
                 **kwargs,
             )
 
@@ -112,11 +121,14 @@ def _verified(session, remote, size, md5, folder, properties, expected_id):
     identity = remote["id"]
     if expected_id is not None and identity != expected_id:
         raise ConnectorError("Drive 文件 ID 与预留 ID 不一致。")
-    if any(remote.get(field) is None for field in ("md5Checksum", "size", "parents", "appProperties")):
+    if any(
+        remote.get(field) is None for field in ("md5Checksum", "size", "parents", "appProperties", "trashed")
+    ):
         remote = _get_file(session, identity)
     parents, props = remote.get("parents"), remote.get("appProperties")
     if (
         remote.get("id") != identity
+        or remote.get("trashed") is not False
         or str(remote.get("size")) != str(size)
         or remote.get("md5Checksum") != md5
         or not isinstance(parents, list)
@@ -160,7 +172,7 @@ class DriveClient:
             md5 = hashlib.file_digest(stream, "md5").hexdigest()
             self._active()
             with client_scope(self.client) as client:
-                session = _Session(self.settings, client)
+                session = _Session(self.settings, client, self._active)
                 remote = session.find(folder, identity, sha256)
                 reserved_id = None
                 props = {"package_id": identity, "sha256": sha256}
