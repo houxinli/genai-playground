@@ -16,7 +16,11 @@
       "Makefile",
       "docs/PROJECT_STATUS.md",
       "tasks/translation/docs/system-design.md",
-      "agent/tasks/local-20261210-translation-studio"
+      "agent/tasks/local-20261210-translation-studio",
+      ".github/workflows/translation-studio.yml",
+      "README.md",
+      "docs/README.md",
+      "tasks/translation/README.md"
     ],
     "out": [
       "legacy data mutations",
@@ -82,7 +86,7 @@
     {
       "id": "S3",
       "title": "执行服务",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "S2"
       ],
@@ -93,7 +97,7 @@
     {
       "id": "S4",
       "title": "Web UI 与部署",
-      "status": "pending",
+      "status": "in_progress",
       "depends_on": [
         "S3"
       ],
@@ -114,10 +118,10 @@
     }
   ],
   "next_action": {
-    "step_id": "S3",
-    "instruction": "实现持久队列、连接器、翻译、打包与 Drive，并验证崩溃恢复及服务闭环。",
+    "step_id": "S4",
+    "instruction": "实现鉴权 API、Web UI、CLI 与部署说明，完成浏览器合成数据验收。",
     "acceptance": [
-      "Task 2 tests and independent review pass"
+      "Task 3 automated tests, independent review and browser smoke pass"
     ]
   },
   "validation": {
@@ -128,20 +132,20 @@
     ],
     "last_results": [
       {
-        "command": "apps/translation-studio/.venv/bin/python -B -m pytest apps/translation-studio/tests -q -p no:cacheprovider",
+        "command": "apps/translation-studio/.venv/bin/python -B -m pytest -q -p no:cacheprovider apps/translation-studio/tests",
         "status": "passed",
-        "summary": "64 passed; independent review approved.",
-        "timestamp": "2026-12-11T06:02:35.105315+00:00"
+        "summary": "117 passed on38592e3; subsequent67473e0 storage correction covered by61focused checks.",
+        "timestamp": "2026-12-11T06:36:29.268125+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-20261210-data-reviewed-codex",
-    "timestamp": "2026-12-11T06:02:35.105315+00:00",
+    "checkpoint_id": "cp-20261210-services-reviewed-codex",
+    "timestamp": "2026-12-11T06:36:29.268125+00:00",
     "agent": "codex",
-    "observed_head": "20249a76974a5c308ddcee6cf6c5f44e973c0eec",
-    "summary": "Data module and migration reviewed"
+    "observed_head": "67473e06d29b7eacb8d4112d3803962602a96514",
+    "summary": "Execution services independently reviewed"
   },
   "next_task": null
 }
