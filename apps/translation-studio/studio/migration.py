@@ -229,6 +229,8 @@ class LegacyImporter:
                 report.error(first_path, "导入当前版本与工作台中已有的旧当前版本冲突。")
             elif outcome["preserved_current"]:
                 report.warning(first_path, "工作台已有版本，保留其当前状态。")
+            elif outcome["published_stale"]:
+                report.warning(first_path, "旧当前译文已记录，其原文与工作台现有原文不一致。")
         report.data["versions"] += len(versions)
         return True
 

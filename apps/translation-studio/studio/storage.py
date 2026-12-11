@@ -4,18 +4,20 @@ import hashlib
 import json
 import os
 import re
-import tempfile
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import fcntl
 
 from .errors import ConflictError, StudioError, ValidationError
 
 _ID = re.compile(r"[0-9a-f]{64}")
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def utc_now() -> str:
@@ -41,53 +43,83 @@ def digest_json(value: Any) -> str:
     return hashlib.sha256(canonical_json(value)).hexdigest()
 
 
+@contextmanager
+def _open_directory(path: Path, *, create: bool = False) -> Iterator[int]:
+    """Walk and create storage directories relative to descriptors with no symlink traversal."""
+    full_path = path.absolute()
+    if ".." in full_path.parts:
+        raise ValidationError("工作台目录路径无效。")
+    descriptor = os.open(full_path.anchor, _DIRECTORY_FLAGS)
+    try:
+        for name in full_path.parts[1:]:
+            try:
+                child = os.open(name, _DIRECTORY_FLAGS, dir_fd=descriptor)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(name, dir_fd=descriptor)
+                except FileExistsError:
+                    pass
+                os.fsync(descriptor)
+                child = os.open(name, _DIRECTORY_FLAGS, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def _open_file(parent: int, name: str, flags: int) -> int:
+    descriptor = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValidationError("工作台文件必须是普通文件。")
+    except (OSError, ValidationError):
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
 def read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_bytes())
+        with _open_directory(path.parent) as parent, os.fdopen(_open_file(parent, path.name, os.O_RDONLY), "rb") as stream:
+            return json.load(stream)
     except FileNotFoundError:
         raise
     except (OSError, ValueError, RecursionError):
         raise StudioError("工作台数据无法读取。") from None
 
 
-def _sync_directory(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def _ensure_directory(path: Path) -> None:
-    if path.is_dir():
-        return
-    _ensure_directory(path.parent)
-    try:
-        path.mkdir()
-    except FileExistsError:
-        if not path.is_dir():
-            raise
-    _sync_directory(path.parent)
-
-
 def atomic_write_json(path: Path, value: Any) -> None:
-    """Write a complete object and fsync before durably replacing its destination."""
+    """Write and fsync a complete object before replacing its destination through a protected directory."""
     data = canonical_json(value) + b"\n"
-    temporary = None
     try:
-        _ensure_directory(path.parent)
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".write-", delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        _sync_directory(path.parent)
+        with _open_directory(path.parent, create=True) as parent:
+            try:
+                mode = os.stat(path.name, dir_fd=parent, follow_symlinks=False).st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                if not stat.S_ISREG(mode):
+                    raise ValidationError("工作台文件必须是普通文件。")
+
+            temporary = f".write-{uuid4().hex}"
+            descriptor = _open_file(parent, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                os.fsync(parent)
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=parent)
+                except FileNotFoundError:
+                    pass
     except OSError:
         raise StudioError("工作台数据无法写入。") from None
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
 
 
 def write_immutable(path: Path, value: dict) -> None:
@@ -103,11 +135,14 @@ def write_immutable(path: Path, value: dict) -> None:
 
 @contextmanager
 def file_lock(path: Path) -> Iterator[None]:
-    """Hold an exclusive flock for the duration of the enclosed operation."""
+    """Hold an exclusive flock on a regular file for the enclosed operation."""
     try:
-        _ensure_directory(path.parent)
-        with path.open("ab") as stream:
-            fcntl.flock(stream, fcntl.LOCK_EX)
-            yield
+        with _open_directory(path.parent, create=True) as parent:
+            descriptor = _open_file(parent, path.name, os.O_RDWR | os.O_CREAT)
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                yield
+            finally:
+                os.close(descriptor)
     except OSError:
         raise StudioError("工作台数据无法锁定或写入。") from None

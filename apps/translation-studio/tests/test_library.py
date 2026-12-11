@@ -210,3 +210,68 @@ def test_provider_specific_creator_glossary_never_crosses_providers(library):
         library.set_glossary([pixiv, {**pixiv, "target": "不同"}])
     with pytest.raises(ValidationError):
         library.set_glossary([{"source": "夏子", "target": "小夏", "scope": "global", "provider": "pixiv"}])
+
+
+@pytest.mark.parametrize("boundary", ["\n", "\r\n", "\v", "\u0085", "\u2028"])
+@pytest.mark.parametrize("location", ["leading", "trailing"])
+def test_segment_line_boundaries_cannot_be_removed_before_publication(library, source, boundary, location):
+    from studio.errors import ValidationError
+
+    document = library.ingest(source)
+    invalid = boundary + "译文。" if location == "leading" else "译文。" + boundary
+    with pytest.raises(ValidationError):
+        publish(library, document, translations=[invalid, "译文。"])
+    assert library.get_document(document["id"])["current_version_id"] is None
+
+
+def test_symlinked_storage_directory_cannot_redirect_ingest(tmp_path, library, source):
+    from studio.errors import StudioError
+
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    original = legacy / "untouched.json"
+    original.write_bytes(b"legacy content")
+    library.data_dir.mkdir()
+    (library.data_dir / "library").symlink_to(legacy, target_is_directory=True)
+    with pytest.raises(StudioError):
+        library.ingest(source)
+    assert sorted(legacy.iterdir()) == [original]
+    assert original.read_bytes() == b"legacy content"
+
+
+@pytest.mark.parametrize("kind", ["lock", "atomic", "immutable"])
+def test_symlinked_storage_files_are_rejected(tmp_path, library, source, kind):
+    import json
+
+    from studio.errors import StudioError
+    from studio.storage import atomic_write_json
+
+    doc = library.ingest(source)
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    original = legacy / "original.json"
+    directory = library.data_dir / "library" / doc["id"]
+
+    if kind == "lock":
+        link = directory / ".lock"
+        link.replace(original)
+        link.symlink_to(original)
+        attempt = lambda: library.ingest({**source, "title": "更新。"})
+    elif kind == "atomic":
+        link = directory / "current.json"
+        original.write_bytes(b'{"legacy":true}\n')
+        link.symlink_to(original)
+        attempt = lambda: atomic_write_json(link, {"changed": True})
+    else:
+        link = directory / "source" / f"{doc['revision_id']}.json"
+        link.replace(original)
+        link.symlink_to(original)
+        assert json.loads(original.read_bytes())["id"] == doc["revision_id"]
+        attempt = lambda: library.ingest(source)
+
+    before = original.read_bytes()
+    with pytest.raises(StudioError):
+        attempt()
+    assert link.is_symlink()
+    assert original.read_bytes() == before
+    assert sorted(legacy.iterdir()) == [original]

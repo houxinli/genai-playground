@@ -437,3 +437,87 @@ def test_entity_import_conflict_keeps_the_studio_manual_entry(tmp_path, library)
     assert report["glossary"]["conflicts"] == 1
     assert any("冲突" in issue["message"] for issue in report["warnings"])
     assert library.get_glossary() == [manual]
+
+
+@pytest.mark.parametrize("unmarked_pointer", [False, True])
+def test_repaired_ref_selects_its_source_after_a_refless_import(tmp_path, library, unmarked_pointer):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    expected = _workspace(root, missing_ref=True)
+    importer = LegacyImporter(library, [root])
+    importer.run("0")
+    original, = library.list_documents()
+    assert original["current_version_id"] is None
+    assert library.get_document(original["id"])["segments"][0]["source"] == "夏です。"
+    if unmarked_pointer:
+        pointer = library.data_dir / "library" / original["id"] / "document.json"
+        previous_format = {key: original[key] for key in (
+            "id", "provider", "creator_id", "source_id", "title", "revision_id", "segment_count", "updated_at",
+        )}
+        pointer.write_text(json.dumps(previous_format, ensure_ascii=False), encoding="utf-8")
+
+    _workspace(root)
+    report = importer.run("0")
+    assert not report["errors"]
+    recovered = library.get_document(original["id"])
+    assert recovered["current_version_id"] is not None
+    assert not recovered["stale"]
+    assert recovered["revision_id"] != original["revision_id"]
+    assert [(segment["source"], segment["text"]) for segment in recovered["segments"]] == [
+        ("春です。", "春天到了。"), ("花ですよ。", "花开了。"),
+    ]
+    assert library.get_version(recovered["id"], recovered["current_version_id"])["legacy"]["version_id"] == (
+        expected["version_id"]
+    )
+    assert len(recovered["versions"]) == 3
+    importer.run("0")
+    assert library.get_document(recovered["id"]) == recovered
+
+
+def test_repaired_ref_marks_legacy_current_stale_when_txt_was_imported_first(tmp_path, library):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    root.mkdir()
+    path = root / "20.txt"
+    path.write_text(
+        "---\nnovel_id: 20\nuser_id: 10\ntitle: 新稿\n---\n新しい原稿。\n", encoding="utf-8",
+    )
+    importer = LegacyImporter(library, [root])
+    importer.run("0", "20.txt")
+    source, = library.list_documents()
+    legacy = _workspace(root)
+    report = importer.run("0")
+    assert not report["errors"]
+    assert any("原文" in warning["message"] for warning in report["warnings"])
+
+    current = library.get_document(source["id"])
+    assert current["revision_id"] == source["revision_id"]
+    assert current["current_version_id"]
+    assert current["stale"]
+    assert [(segment["source"], segment["text"]) for segment in current["segments"]] == [("新しい原稿。", None)]
+    version = library.get_version(current["id"], current["current_version_id"])
+    assert version["legacy"]["version_id"] == legacy["version_id"]
+    historical = library.get_document(current["id"], version["id"])
+    assert historical["segments"][0]["text"] == "春天到了。"
+
+
+def test_legacy_entity_provenance_conflicts_avoid_arbitrary_source_order(tmp_path, library):
+    from studio.migration import LegacyImporter
+
+    root = tmp_path / "legacy"
+    _entity(root / "copy-a", "global", None, "夏子", "小夏", status="locked", aliases=["なっちゃん"])
+    _entity(root / "copy-b", "global", None, "夏子", "小夏", status="approved", readings=["なつこ"])
+    importer = LegacyImporter(library, [root])
+    for report in (importer.preview("0"), importer.run("0")):
+        assert report["glossary"]["conflicts"] == 2
+        assert report["glossary"]["added"] == 0
+        assert len(report["warnings"]) == 2
+        assert library.get_glossary() == []
+    assert importer.run("0", "copy-a")["glossary"]["added"] == 1
+    rule, = library.get_glossary()
+    assert rule["legacy"]["status"] == "locked"
+    assert importer.run("0", "copy-a")["glossary"]["unchanged"] == 1
+    assert importer.run("0", "copy-b")["glossary"]["conflicts"] == 1
+    assert library.get_glossary() == [rule]

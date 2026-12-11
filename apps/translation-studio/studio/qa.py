@@ -11,16 +11,17 @@ _REFUSAL = re.compile(
     re.IGNORECASE,
 )
 _STRUCTURE = re.compile(r"<\s*/?\s*think\b", re.IGNORECASE)
+_LINE_BREAK = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 
 
 def check_translation(source: str, text: str) -> list[dict]:
     """Flag a segment for review and label invalid translation structure."""
+    if not text.strip():
+        return [{"code": "empty_translation", "severity": "error", "message": "译文为空。"}]
+    if _LINE_BREAK.search(text) or _STRUCTURE.search(text):
+        return [{"code": "invalid_structure", "severity": "error", "message": "译文必须为单段正文。"}]
     translated = unicodedata.normalize("NFC", text.strip())
     original = unicodedata.normalize("NFC", source.strip())
-    if not translated:
-        return [{"code": "empty_translation", "severity": "error", "message": "译文为空。"}]
-    if len(translated.splitlines()) != 1 or _STRUCTURE.search(translated):
-        return [{"code": "invalid_structure", "severity": "error", "message": "译文必须为单段正文。"}]
     checks = (
         (_KANA.search(translated), "kana", "译文含日文假名。"),
         (translated == original, "identical_source", "译文与原文相同。"),

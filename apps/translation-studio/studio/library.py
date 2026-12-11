@@ -106,8 +106,7 @@ def _version_core(
         raise ValidationError("术语快照格式无效。")
     if any(not isinstance(text, str) or not text.strip() for text in translations):
         raise ValidationError("译文段落必须为非空文本。")
-    cleaned = [text.rstrip() for text in translations]
-    qa = [check_translation(segment["source"], text) for segment, text in zip(revision["segments"], cleaned)]
+    qa = [check_translation(segment["source"], text) for segment, text in zip(revision["segments"], translations)]
     if any(flag["severity"] == "error" for flags in qa for flag in flags):
         raise ValidationError("每段译文必须为一行正文。")
     data = {
@@ -115,7 +114,7 @@ def _version_core(
         "document_id": revision["document_id"],
         "revision_id": revision["id"],
         "parent_version_id": parent,
-        "translations": cleaned,
+        "translations": [text.rstrip() for text in translations],
         "producer": producer,
         "glossary_snapshot": glossary_snapshot if glossary_snapshot is not None else [],
         "qa": qa,
@@ -171,11 +170,11 @@ class Library:
         write_immutable(directory / "source" / f"{revision['id']}.json", revision)
 
     @staticmethod
-    def _set_revision(directory: Path, revision: dict) -> dict:
+    def _set_revision(directory: Path, revision: dict, *, legacy_source_provisional: bool = False) -> dict:
         summary = {key: revision[key] for key in ("provider", "creator_id", "source_id", "title")}
         summary.update(
             id=revision["document_id"], revision_id=revision["id"], segment_count=len(revision["segments"]),
-            updated_at=utc_now(),
+            updated_at=utc_now(), legacy_source_provisional=legacy_source_provisional,
         )
         atomic_write_json(directory / "document.json", summary)
         return summary
@@ -185,7 +184,9 @@ class Library:
         version_id = current.get("version_id")
         stale = bool(version_id and current["revision_id"] != summary["revision_id"])
         updated_at = max(summary["updated_at"], current.get("updated_at", ""))
-        return {**summary, "current_version_id": version_id, "stale": stale, "updated_at": updated_at}
+        result = {**summary, "current_version_id": version_id, "stale": stale, "updated_at": updated_at}
+        result.pop("legacy_source_provisional", None)
+        return result
 
     def ingest(self, source: dict) -> dict:
         """Save the source revision and advance the source pointer under its document lock."""
@@ -197,7 +198,7 @@ class Library:
                 summary = self._summary(directory)
             except NotFoundError:
                 summary = None
-            if not summary or summary["revision_id"] != revision["id"]:
+            if not summary or summary["revision_id"] != revision["id"] or summary.get("legacy_source_provisional"):
                 summary = self._set_revision(directory, revision)
             return self._with_current(summary, self._current(directory))
 
@@ -384,7 +385,7 @@ class Library:
         normalized = [_glossary_entry(entry) for entry in entries]
         incoming = defaultdict(set)
         for entry in normalized:
-            incoming[_glossary_key(entry)].add(entry["target"])
+            incoming[_glossary_key(entry)].add(canonical_json(entry))
 
         def merge(existing: list[dict]) -> tuple[list[dict], list[str]]:
             rules = {_glossary_key(entry): entry for entry in existing}
@@ -392,7 +393,7 @@ class Library:
             for entry in normalized:
                 key = _glossary_key(entry)
                 previous = rules.get(key)
-                if len(incoming[key]) > 1 or (previous and previous["target"] != entry["target"]):
+                if len(incoming[key]) > 1 or (previous and canonical_json(previous) != canonical_json(entry)):
                     outcomes.append("conflicts")
                 elif previous:
                     outcomes.append("unchanged")
@@ -436,24 +437,32 @@ class Library:
             imported_ids[entry["legacy"]["version_id"]] = digest_json(core)
             prepared.append((core, entry["created_at"]))
         selected = imported_ids.get(current_version_id) if current_version_id else None
+        legacy_revision_ids = {revision["id"] for revision in revisions.values()}
 
         with commit_guard(), file_lock(directory / ".lock"):
             for revision in revisions.values():
                 self._write_revision(directory, revision)
             for core, created_at in prepared:
                 self._write_version(directory, core, created_at=created_at)
+            current = self._current(directory).get("version_id")
             try:
                 summary = self._summary(directory)
             except NotFoundError:
-                summary = self._set_revision(directory, latest)
-            current = self._current(directory).get("version_id")
-            can_publish = not current and summary["revision_id"] == latest["id"]
-            if selected and can_publish:
-                self._select(directory, self.get_version(document_id, selected))
-            preserved_current = bool(selected and current != selected and not can_publish)
+                summary = self._set_revision(directory, latest, legacy_source_provisional=not selected)
+            published_stale = False
+            if selected and not current:
+                # Older manifests lack the marker. An exact match identifies a known legacy source revision.
+                provisional = summary.get("legacy_source_provisional", summary["revision_id"] in legacy_revision_ids)
+                if provisional:
+                    summary = self._set_revision(directory, latest)
+                selected_version = self.get_version(document_id, selected)
+                self._select(directory, selected_version)
+                published_stale = selected_version["revision_id"] != summary["revision_id"]
+            preserved_current = bool(selected and current and current != selected)
             return {
                 "preserved_current": preserved_current,
+                "published_stale": published_stale,
                 "legacy_conflict": bool(
-                    preserved_current and current and self.get_version(document_id, current).get("legacy")
+                    preserved_current and self.get_version(document_id, current).get("legacy")
                 ),
             }
