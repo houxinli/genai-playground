@@ -384,6 +384,7 @@ strong { font-weight: 700; }
 .issue-list { padding-left: 1.15rem; margin-block: .4rem; font-size: .81rem; }
 .issue-list li { margin-block: .24rem; }
 .issue-list li span { display: block; color: var(--muted); }
+.glossary-editor { padding: 0; margin: 0; border: 0; }
 .glossary-entry { display: grid; gap: .65rem; border: 1px solid var(--line); border-radius: 8px; padding: .8rem; margin: 0; }
 .glossary-entry + .glossary-entry { margin-block-start: .65rem; }
 .glossary-entry legend { padding-inline: .4rem; color: var(--muted); font-size: .76rem; }

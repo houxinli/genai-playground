@@ -173,7 +173,10 @@ def test_full_workflow_preview_ingest_agent_edit_restore_and_package(client, set
 
     rules = [{"source": "庭", "target": "庭院", "scope": "creator", "creator_id": imported["creator_id"],
               "provider": "local", "legacy": {"entity_id": "old-term"}}]
-    assert client.put(f"{API}/glossary", json={"items": rules}, headers=AUTH).json()["items"] == rules
+    glossary = client.get(f"{API}/glossary", headers=AUTH).json()
+    assert client.put(f"{API}/glossary", json={
+        "items": rules, "expected_revision_id": glossary["revision_id"],
+    }, headers=AUTH).json()["items"] == rules
     bundle = client.get(route + "/bundle", headers=AUTH).json()
     assert bundle["glossary"] == rules
     agent_result = {key: bundle[key] for key in (
@@ -253,3 +256,29 @@ def test_prefix_scope_keeps_private_endpoints_authenticated(settings):
         assert client.get("/translation/assets/app.js").status_code == 200
         assert client.get("/translation/api/v1/documents").status_code == 401
         assert client.get("/translation/api/v1/documents", headers=AUTH).status_code == 200
+
+
+def test_glossary_stale_editor_cannot_drop_worker_merge(client, settings):
+    from studio.library import Library
+
+    admin = Library(settings.data_dir)
+    first = {"source": "庭", "target": "院子", "scope": "global"}
+    added = {"source": "花", "target": "花朵", "scope": "global"}
+    admin.set_glossary([first])
+    editor = client.get(f"{API}/glossary", headers=AUTH).json()
+    assert admin.merge_legacy_glossary([added], persist=True) == ["added"]
+    new_items = [first | {"target": "庭院"}]
+    stale = client.put(f"{API}/glossary", json={
+        "items": new_items, "expected_revision_id": editor["revision_id"],
+    }, headers=AUTH)
+    assert stale.status_code == 409
+    current = client.get(f"{API}/glossary", headers=AUTH).json()
+    assert current["items"] == [first, added]
+    assert current["revision_id"] != editor["revision_id"]
+    assert client.put(f"{API}/glossary", json={"items": new_items}, headers=AUTH).status_code == 422
+    saved = client.put(f"{API}/glossary", json={
+        "items": new_items + [added], "expected_revision_id": current["revision_id"],
+    }, headers=AUTH)
+    assert saved.status_code == 200
+    assert saved.json()["items"] == new_items + [added]
+    assert saved.json()["revision_id"] != current["revision_id"]

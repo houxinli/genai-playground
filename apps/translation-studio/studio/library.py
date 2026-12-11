@@ -362,14 +362,16 @@ class Library:
         except FileNotFoundError:
             return []
 
-    def set_glossary(self, entries: list[dict]) -> list[dict]:
-        """Replace the glossary after validating scope and unique source keys."""
+    def set_glossary(self, entries: list[dict], *, expected_revision_id: str | None = None) -> list[dict]:
+        """Replace validated rules after checking the optional revision under the write lock."""
         if not isinstance(entries, list):
             raise ValidationError("术语条目必须是列表。")
         cleaned = [_glossary_entry(entry) for entry in entries]
         if len({_glossary_key(entry) for entry in cleaned}) != len(cleaned):
             raise ValidationError("同一作用域已有此术语。")
         with file_lock(self.data_dir / ".glossary.lock"):
+            if expected_revision_id is not None and digest_json(self.get_glossary()) != expected_revision_id:
+                raise ConflictError("术语表已更新。请保留当前编辑内容，重新加载并核对最新术语后再保存。")
             atomic_write_json(self.data_dir / "glossary.json", cleaned)
         return cleaned
 

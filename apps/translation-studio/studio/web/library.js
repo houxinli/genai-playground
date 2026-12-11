@@ -214,7 +214,7 @@ function producerLabel(version) {
   return producer.model || producer.name || producer.executor || producer.type || "已记录执行来源";
 }
 
-function oldDrafts(context, doc, render) {
+function oldDrafts(context, doc, render, pendingSegments) {
   const conflicts = context.drafts.fromOlderRevision(doc.id, doc.latest_revision_id);
   if (!conflicts.length) return null;
   return h("section", { class: "draft-notice panel" },
@@ -228,10 +228,10 @@ function oldDrafts(context, doc, render) {
           context.drafts.clear(draft);
           context.persistDrafts();
           render();
-        }, "quiet-button")))));
+        }, "quiet-button", { disabled: pendingSegments.has(draft.segmentId) })))));
 }
 
-function segmentCard(context, doc, segment, historical, refresh, rerender) {
+function segmentCard(context, doc, segment, historical, refresh, rerender, pendingSegments) {
   const heading = "第 " + (segment.index + 1) + " 段";
   const scope = { documentId: doc.id, revisionId: doc.revision_id, segmentId: segment.id, index: segment.index };
   const draft = !historical && context.drafts.read(scope, doc.current_version_id);
@@ -240,54 +240,70 @@ function segmentCard(context, doc, segment, historical, refresh, rerender) {
   const editor = h("div", { class: "compared-text target-text" },
     h("h4", {}, "中文"), h("p", { class: segment.text === null ? "quiet" : "" }, translation));
   if (canEdit && draft) {
-    const area = h("textarea", { rows: 3, required: true, name: "text" }, draft.text);
+    const pending = () => pendingSegments.has(segment.id);
+    const area = h("textarea", { rows: 3, required: true, name: "text", readonly: pending() }, draft.text);
     const versionNote = draft.conflict ? feedback(
       "当前版本已更新。核对上方译文后，可用最新版本作为保存基准，草稿会保留。", "warning",
     ) : null;
-    const message = h("div", { "aria-live": "polite" });
-    const save = h("button", { type: "submit", class: "button primary", disabled: draft.conflict }, "保存译文");
-    const actions = h("div", { class: "actions" }, save,
-      draft.conflict && button("用最新版本作为保存基准", () => {
-        context.drafts.rebase(scope, doc.current_version_id);
-        context.persistDrafts();
-        rerender(segment.index);
-      }),
-      button("关闭编辑", () => {
-        if (area.value !== draft.original && !window.confirm("是否放弃这段未保存的草稿？")) return;
-        context.drafts.clear(scope);
-        context.persistDrafts();
-        rerender(segment.index);
-      }, "quiet-button"));
+    const message = h("div", { "aria-live": "polite" }, pending() && loading());
+    const save = h("button", { type: "submit", class: "button primary", disabled: draft.conflict || pending() }, "保存译文");
+    const rebase = draft.conflict && button("用最新版本作为保存基准", () => {
+      if (pending()) return;
+      context.drafts.rebase(scope, doc.current_version_id);
+      context.persistDrafts();
+      rerender(segment.index);
+    }, "secondary", { disabled: pending() });
+    const close = button("关闭编辑", () => {
+      if (pending()) return;
+      if (area.value !== draft.original && !window.confirm("是否放弃这段未保存的草稿？")) return;
+      context.drafts.clear(scope);
+      context.persistDrafts();
+      rerender(segment.index);
+    }, "quiet-button", { disabled: pending() });
     const form = h("form", { class: "stack segment-form", onSubmit: async (event) => {
       event.preventDefault();
-      if (draft.conflict) return;
+      if (draft.conflict || pending()) return;
       const payload = context.drafts.savePayload(scope);
       if (!payload.text.trim()) {
         message.replaceChildren(feedback("译文不能为空。", "error"));
         return;
       }
+      pendingSegments.add(segment.id);
       save.disabled = true;
       area.readOnly = true;
+      close.disabled = true;
       message.replaceChildren(loading());
+      let failure;
       try {
         await context.api("documents/" + doc.id + "/segments/" + segment.index, { method: "PATCH", body: payload });
+      } catch (error) {
+        failure = error;
+      } finally {
+        pendingSegments.delete(segment.id);
+      }
+      if (!context.active()) return;
+      if (!failure) {
         context.drafts.clear(scope);
         context.persistDrafts();
         context.notify("译文已保存。");
+      } else if (failure.status === 409) {
+        context.notify("保存出现版本冲突，已保留你的草稿。", "warning");
+      } else {
+        rerender(segment.index);
+        context.notify(failure.message, "error");
+        return;
+      }
+      try {
         await refresh(segment.index);
       } catch (error) {
-        if (!context.active()) return;
-        message.replaceChildren(feedback(error.message, "error"));
-        if (error.status === 409) {
-          context.notify("保存出现版本冲突，已保留你的草稿。", "warning");
-          await refresh(segment.index);
+        if (context.active()) {
+          rerender(segment.index);
+          context.notify(error.message, "error");
         }
-      } finally {
-        save.disabled = false;
-        area.readOnly = false;
       }
-    } }, field(heading + "译文", area), versionNote, actions, message);
+    } }, field(heading + "译文", area), versionNote, h("div", { class: "actions" }, save, rebase, close), message);
     area.addEventListener("input", () => {
+      if (pending()) return;
       context.drafts.update(scope, area.value);
       context.persistDrafts();
     });
@@ -314,13 +330,23 @@ function segmentCard(context, doc, segment, historical, refresh, rerender) {
 
 function exchangePanel(context, document, refresh) {
   const route = "documents/" + document.id;
-  const download = (template) => context.perform(async () => {
+  const download = () => context.perform(async () => {
     const bundle = await context.api(route + "/bundle");
-    if (template) {
-      const { schema_version, bundle_id, document_id, revision_id, base_version_id } = bundle;
-      saveJSON({ schema_version, bundle_id, document_id, revision_id, base_version_id,
-        translations: bundle.segments.map(() => ""), producer: "external-agent" }, "result-" + shortId(bundle_id) + ".json");
-    } else saveJSON(bundle, "bundle-" + shortId(bundle.bundle_id) + ".json");
+    saveJSON(bundle, "bundle-" + shortId(bundle.bundle_id) + ".json");
+  });
+  const original = input({ type: "file", name: "original_bundle", accept: ".json,application/json", required: true });
+  const templateForm = submit(h("form", { class: "stack" },
+    field("已导出的任务包 JSON", original, "选择交给 Agent 的同一份任务包。")), "下载结果模板", async () => {
+    const bundle = parseJSON(await readTextFile(original.files[0]));
+    const isId = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+    if (bundle?.schema_version !== 1 || bundle.document_id !== document.id || !isId(bundle.bundle_id) ||
+      !isId(bundle.revision_id) || (bundle.base_version_id !== null && !isId(bundle.base_version_id)) ||
+      !Array.isArray(bundle.segments) || !bundle.segments.length) {
+      throw new Error("请选择为本作品导出的任务包 JSON。");
+    }
+    const { schema_version, bundle_id, document_id, revision_id, base_version_id } = bundle;
+    saveJSON({ schema_version, bundle_id, document_id, revision_id, base_version_id,
+      translations: bundle.segments.map(() => ""), producer: "external-agent" }, "result-" + shortId(bundle_id) + ".json");
   });
   const file = input({ type: "file", accept: ".json,application/json", required: true });
   const form = submit(h("form", { class: "stack" }, field("Agent 结果 JSON", file)), "导入结果", async () => {
@@ -331,8 +357,8 @@ function exchangePanel(context, document, refresh) {
   });
   return panel("Agent 交换", h("div", { class: "stack" },
     h("p", { class: "quiet" }, "将任务包交给外部 Agent，完成后导入同一 bundle_id 的完整译文。"),
-    h("div", { class: "actions" }, button("导出任务包", () => download(false)), button("结果模板", () => download(true))),
-    form));
+    h("div", { class: "actions" }, button("导出任务包", download)),
+    templateForm, form));
 }
 
 export async function showDocument(context, documentId, versionId) {
@@ -342,6 +368,7 @@ export async function showDocument(context, documentId, versionId) {
   let qaOnly = false;
   let doc;
   let requestNumber = 0;
+  const pendingSegments = new Set();
   const apiRoute = "documents/" + documentId + (versionId ? "/versions/" + versionId : "");
 
   async function refresh(focusIndex, focusPanel) {
@@ -408,7 +435,7 @@ export async function showDocument(context, documentId, versionId) {
           button("刷新作品", () => context.perform(() => refresh()), "quiet-button"))),
       !doc.segments.length && empty("没有 QA 提示", "可取消筛选，阅读全部段落。"),
       doc.segments.map((segment) => segmentCard(
-        context, doc, segment, historical, (index) => refresh(index), render,
+        context, doc, segment, historical, (index) => refresh(index), render, pendingSegments,
       )),
       pager(offset, DETAIL_LIMIT, doc.segments_total, (next) => {
         offset = next;
@@ -423,7 +450,7 @@ export async function showDocument(context, documentId, versionId) {
       ...[
         !historical && doc.stale && feedback("原文已更新。请在版本历史查看与旧原文配对的译文。", "warning"),
         !historical && !context.config.llm_configured && feedback("API 模型未配置。可使用 Agent 任务包完成翻译。"),
-        !historical && oldDrafts(context, doc, render),
+        !historical && oldDrafts(context, doc, render, pendingSegments),
       ].filter(Boolean),
       h("div", { class: "detail-grid" }, reading,
         h("aside", { class: "detail-aside" }, history, !historical && exchangePanel(context, doc, refresh))));

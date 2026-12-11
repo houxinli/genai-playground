@@ -54,6 +54,7 @@ class GlossaryEntry(Input):
 
 class GlossaryInput(Input):
     items: list[GlossaryEntry]
+    expected_revision_id: ObjectID
 
 
 class JobInput(Input):

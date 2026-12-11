@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
+import { test } from "node:test";
+import { showDocument } from "../../studio/web/library.js";
+import { showGlossary } from "../../studio/web/operations.js";
+import { Drafts } from "../../studio/web/state.js";
+
+class Element extends EventTarget {
+  constructor(tag) {
+    super();
+    this.tag = tag;
+    this.children = [];
+    this.attributes = {};
+    this.classList = { add() {} };
+  }
+
+  setAttribute(key, value) {
+    this.attributes[key] = String(value);
+    if (key === "readonly") this.readOnly = true;
+  }
+
+  removeAttribute(key) { delete this.attributes[key]; }
+
+  append(...children) {
+    this.children.push(...children);
+    for (const child of children) {
+      if (child instanceof Element) child.parent = this;
+    }
+  }
+
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+
+  get textContent() {
+    return this.children.map((child) => child instanceof Element ? child.textContent : String(child)).join("");
+  }
+
+  set textContent(value) {
+    this.replaceChildren(value);
+  }
+
+  querySelector(selector) {
+    if (selector.startsWith("[data-index=")) {
+      return this.find((element) => selector === '[data-index="' + element.attributes["data-index"] + '"]');
+    }
+    return this.find((element) => element.tag === selector);
+  }
+
+  find(predicate) {
+    for (const child of this.children) {
+      if (!(child instanceof Element)) continue;
+      const match = predicate(child) ? child : child.find(predicate);
+      if (match) return match;
+    }
+  }
+
+  focus() {}
+  remove() {}
+
+  click() {
+    this.dispatchEvent(new Event("click"));
+  }
+}
+
+function locateButton(root, label) {
+  return root.find((element) => element.tag === "button" && element.textContent === label);
+}
+
+function type(element, value) {
+  element.value = value;
+  element.dispatchEvent(new Event("input"));
+}
+
+function editorLocked(element) {
+  for (let cursor = element; cursor; cursor = cursor.parent) {
+    if (cursor.disabled) return true;
+  }
+  return false;
+}
+
+function setup(t, api) {
+  const document = { createElement: (tag) => new Element(tag), body: new Element("body") };
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    downloads.push(blob);
+    return "blob:fixture";
+  });
+  const restoreTimeout = globalThis.setTimeout;
+  const restoreDocument = globalThis.document;
+  globalThis.setTimeout = (...args) => restoreTimeout(...args).unref();
+  globalThis.document = document;
+  t.after(() => {
+    globalThis.document = restoreDocument;
+    globalThis.setTimeout = restoreTimeout;
+  });
+  const downloads = [];
+  const context = {
+    root: new Element("main"), api, config: {}, active: () => true,
+    drafts: new Drafts(), persistDrafts() {}, notify() {}, perform: (operation) => operation(),
+  };
+  return { context, downloads };
+}
+
+const workId = "a".repeat(64);
+const revision1 = "b".repeat(64);
+const revision2 = "c".repeat(64);
+const version1 = "d".repeat(64);
+const version2 = "e".repeat(64);
+
+function work(revision = revision1, version = version1) {
+  const segments = [0, 1].map((index) => ({
+    id: revision + index, index, source: "日文原文。", text: "原来的译文。", flags: [],
+  }));
+  return {
+    id: workId, revision_id: revision, latest_revision_id: revision, provider: "local", creator_id: "test",
+    title: "合成作品", version_id: version, current_version_id: version, segments, versions: [],
+    segment_count: segments.length, segments_total: segments.length,
+  };
+}
+
+test("result template after reopening a changed work uses the previously exported bundle file", async (t) => {
+  let current = work();
+  let bundleGets = 0;
+  const { context, downloads } = setup(t, async (path) => {
+    if (!path.endsWith("/bundle")) return current;
+    bundleGets += 1;
+    return {
+      schema_version: 1, bundle_id: current.revision_id === revision1 ? "1".repeat(64) : "2".repeat(64),
+      document_id: workId, revision_id: current.revision_id, base_version_id: current.current_version_id,
+      segments: current.segments.map(({ id, index, source }) => ({ id, index, source })), glossary: [],
+    };
+  });
+
+  await showDocument(context, workId);
+  locateButton(context.root, "导出任务包").click();
+  await setImmediate();
+  const original = JSON.parse(await downloads[0].text());
+
+  current = work(revision2, version2);
+  context.root = new Element("main");
+  await showDocument(context, workId);
+  const file = context.root.find((element) => element.tag === "input" &&
+    element.attributes.name === "original_bundle");
+  file.files = [new File([downloads[0]], "bundle-original.json")];
+  locateButton(context.root, "下载结果模板").parent.parent.dispatchEvent(new Event("submit"));
+  await setImmediate();
+  const template = JSON.parse(await downloads[1].text());
+  assert.equal(template.bundle_id, original.bundle_id);
+  assert.equal(template.revision_id, revision1);
+  assert.equal(template.base_version_id, version1);
+  assert.deepEqual(template.translations, ["", ""]);
+  assert.equal(bundleGets, 1);
+});
+
+test("glossary save blocks edits and add/remove controls while a PUT is pending", async (t) => {
+  const revision = "1".repeat(64);
+  const original = { source: "雨", target: "雨水", scope: "global" };
+  const pending = Promise.withResolvers();
+  const requests = [];
+  const { context } = setup(t, async (_path, options) => {
+    if (!options) return { items: [original], revision_id: revision };
+    requests.push(options.body);
+    return pending.promise;
+  });
+  await showGlossary(context);
+  const target = context.root.find((node) => node.tag === "input" && node.value === "雨水");
+  type(target, "雨");
+  const form = context.root.querySelector("form");
+  form.dispatchEvent(new Event("submit"));
+  try {
+    assert.equal(requests.length, 1);
+    assert.equal(editorLocked(target), true, "active inputs must be locked");
+    assert.equal(editorLocked(locateButton(context.root, "添加术语")), true, "adding must be locked");
+    assert.equal(editorLocked(locateButton(context.root, "移除此术语")), true, "removing must be locked");
+    assert.equal(requests[0].expected_revision_id, revision);
+  } finally {
+    pending.resolve({ items: [requests[0].items[0]], revision_id: "2".repeat(64) });
+  }
+  await setImmediate();
+  const saved = context.root.find((node) => node.tag === "input" && node.value === "雨");
+  assert.equal(editorLocked(saved), false);
+  assert.equal(editorLocked(locateButton(context.root, "添加术语")), false);
+});
+
+test("opening another segment cannot re-enable an editor with a pending PATCH", async (t) => {
+  const pending = Promise.withResolvers();
+  const requests = [];
+  let current = work();
+  const { context } = setup(t, async (_path, options) => {
+    if (!options) return current;
+    requests.push(options.body);
+    return pending.promise;
+  });
+  await showDocument(context, workId);
+  const segment = (index) => context.root.querySelector('[data-index="' + index + '"]');
+  locateButton(segment(0), "编辑译文").click();
+  const first = segment(0).querySelector("textarea");
+  type(first, "先提交的译文。");
+  segment(0).querySelector("form").dispatchEvent(new Event("submit"));
+  try {
+    assert.equal(first.readOnly, true);
+    locateButton(segment(1), "编辑译文").click();
+    type(segment(1).querySelector("textarea"), "第二段草稿。");
+    const nextEditor = segment(0).querySelector("textarea");
+    assert.equal(nextEditor.readOnly, true, "rendered editor must also remain read-only");
+    assert.equal(locateButton(segment(0), "保存译文").disabled, true);
+    assert.equal(locateButton(segment(0), "关闭编辑").disabled, true);
+    assert.equal(requests.length, 1);
+  } finally {
+    current = work(revision1, version2);
+    current.segments[0].text = requests[0].text;
+    pending.resolve({ id: version2 });
+  }
+  await setImmediate();
+  assert.equal(segment(0).querySelector("textarea"), undefined);
+  assert.equal(segment(1).querySelector("textarea").textContent, "第二段草稿。");
+});

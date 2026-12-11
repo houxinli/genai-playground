@@ -341,8 +341,10 @@ export async function showImports(context) {
 }
 
 export async function showGlossary(context) {
-  const { items } = await context.api("glossary");
+  const snapshot = await context.api("glossary");
   if (!context.active()) return;
+  const { items } = snapshot;
+  let revisionId = snapshot.revision_id;
   let offset = 0;
   const limit = 12;
   const glossaryRows = h("div", { class: "glossary-rows" });
@@ -408,17 +410,28 @@ export async function showGlossary(context) {
     render();
     glossaryRows.querySelector("fieldset:last-of-type input")?.focus();
   });
-  const form = submit(h("form", { class: "stack" }, glossaryRows), "保存术语", async () => {
+  const editor = h("fieldset", { class: "glossary-editor", "aria-label": "术语条目" }, glossaryRows);
+  const form = submit(h("form", { class: "stack" }, editor), "保存术语", async () => {
     const payload = items.map(({ scope, creator_id, provider, ...entry }) => ({
       ...entry, scope, ...(scope === "creator" ? { creator_id, ...(provider ? { provider } : {}) } : {}),
     }));
     if (!changed) return "当前术语已保存。";
-    const saved = await context.api("glossary", { method: "PUT", body: { items: payload } });
-    items.splice(0, items.length, ...saved.items);
-    changed = false;
-    dirty.textContent = "";
-    render();
-    return "术语已保存。";
+    editor.disabled = true;
+    add.disabled = true;
+    try {
+      const saved = await context.api("glossary", {
+        method: "PUT", body: { items: payload, expected_revision_id: revisionId },
+      });
+      revisionId = saved.revision_id;
+      items.splice(0, items.length, ...saved.items);
+      changed = false;
+      dirty.textContent = "";
+      render();
+      return "术语已保存。";
+    } finally {
+      editor.disabled = false;
+      add.disabled = false;
+    }
   });
   render();
   context.root.replaceChildren(

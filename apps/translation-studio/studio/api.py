@@ -26,6 +26,7 @@ from .library import Library
 from .migration import LegacyImporter
 from .package_files import open_binary
 from .packaging import PackageService
+from .storage import digest_json
 from .translation import export_bundle, import_result
 
 _WEB = Path(__file__).with_name("web")
@@ -230,13 +231,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         library.get_summary(document_id)
         return import_result(library, agent_result.model_dump())
 
+    def glossary_snapshot(items: list[dict]) -> dict:
+        return {"items": items, "revision_id": digest_json(items)}
+
     @router.get("/glossary")
     def glossary() -> dict:
-        return {"items": library.get_glossary()}
+        return glossary_snapshot(library.get_glossary())
 
     @router.put("/glossary")
     def set_glossary(glossary: GlossaryInput) -> dict:
-        return {"items": library.set_glossary([entry.model_dump(exclude_none=True) for entry in glossary.items])}
+        items = [entry.model_dump(exclude_none=True) for entry in glossary.items]
+        return glossary_snapshot(library.set_glossary(items, expected_revision_id=glossary.expected_revision_id))
 
     @router.get("/jobs")
     def jobs(limit: Limit = 100) -> dict:

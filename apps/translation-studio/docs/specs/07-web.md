@@ -12,7 +12,7 @@
 - GET/POST `/api/v1/documents`（POST 是 SourceInput），GET `/documents/{id}`，GET `/documents/{id}/versions/{version}`。
 - PATCH `/documents/{id}/segments/{index}` body `{text,expected_version_id}`；POST `/documents/{id}/restore` `{version_id,expected_version_id}`。
 - GET `/documents/{id}/bundle`；POST `/documents/{id}/result` 接收 result JSON。导出的 v1 包与结果均含必填的 bundle_id。结果中的作品 ID 必须与路由匹配，服务端按已签发包核验术语及版本上下文。
-- GET/PUT `/glossary`（PUT `{items:[...]}`）。
+- GET/PUT `/glossary`。GET 和成功的 PUT 返回 `{items:[...],revision_id}`。PUT 接受 `{items:[...],expected_revision_id}`，持锁核对当前术语版本。版本改变返回 409，编辑器保留输入。
 - GET/POST `/jobs`（POST `{kind,payload,idempotency_key?}`），GET `/jobs/{id}`, GET `/jobs/{id}/events`, POST `/jobs/{id}/cancel`, POST `/jobs/{id}/retry`。
 - GET `/import-roots`，POST `/imports/preview` `{root_id,relative_path}`，POST `/imports` 同 body（返回 import job）；GET `/imports` 历史报告。
 - GET `/imports/{report_id}` 提供完整迁移报告，历史列表提供计数和报告 ID。
