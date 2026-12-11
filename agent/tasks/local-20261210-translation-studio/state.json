@@ -97,7 +97,7 @@
     {
       "id": "S4",
       "title": "Web UI 与部署",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "S3"
       ],
@@ -108,7 +108,7 @@
     {
       "id": "S5",
       "title": "复核交付",
-      "status": "pending",
+      "status": "in_progress",
       "depends_on": [
         "S4"
       ],
@@ -118,10 +118,11 @@
     }
   ],
   "next_action": {
-    "step_id": "S4",
-    "instruction": "实现鉴权 API、Web UI、CLI 与部署说明，完成浏览器合成数据验收。",
+    "step_id": "S5",
+    "instruction": "完成整分支独立复核、必要修正、最终测试与验收记录，保留独立分支交付。",
     "acceptance": [
-      "Task 3 automated tests, independent review and browser smoke pass"
+      "Whole-branch review has no unresolved blocking findings",
+      "Final tests and browser evidence recorded"
     ]
   },
   "validation": {
@@ -132,20 +133,20 @@
     ],
     "last_results": [
       {
-        "command": "apps/translation-studio/.venv/bin/python -B -m pytest -q -p no:cacheprovider apps/translation-studio/tests",
+        "command": "make studio-test",
         "status": "passed",
-        "summary": "117 passed on38592e3; subsequent67473e0 storage correction covered by61focused checks.",
-        "timestamp": "2026-12-11T06:36:29.268125+00:00"
+        "summary": "142Python passed onaffbcd0;10Node passed onba5d65c;final full rerun pending.",
+        "timestamp": "2026-12-11T21:27:40.709934+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-20261210-services-reviewed-codex",
-    "timestamp": "2026-12-11T06:36:29.268125+00:00",
+    "checkpoint_id": "cp-20261211-web-reviewed-codex",
+    "timestamp": "2026-12-11T21:27:40.709934+00:00",
     "agent": "codex",
-    "observed_head": "67473e06d29b7eacb8d4112d3803962602a96514",
-    "summary": "Execution services independently reviewed"
+    "observed_head": "ba5d65c3f7281a6d421f7aa4cde33ee47464d42e",
+    "summary": "Web task and browser acceptance complete"
   },
   "next_task": null
 }
