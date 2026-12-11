@@ -55,7 +55,7 @@ const sections = [
 function brand() {
   return h("div", { class: "brand" },
     h("span", { class: "brand-mark", "aria-hidden": "true" }, h("span", {}, "訳")),
-    h("div", {}, h("strong", {}, "翻译工作台"), h("small", {}, "Translation Studio")));
+    h("div", {}, h("strong", {}, "翻译工作台"), h("small", {}, "Translation Studio", authMode === "paperbridge" && h("a", {href:"/novels/",class:"legacy-reading-link"}, " · 旧版修订"))));
 }
 
 function logout(message) {

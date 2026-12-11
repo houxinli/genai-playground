@@ -530,3 +530,5 @@ body.reader-has-peek { overflow:hidden; }
 }
 
 .reader-paragraph { touch-action: manipulation; }
+
+.legacy-reading-link { color: inherit; text-underline-offset: .15em; }
