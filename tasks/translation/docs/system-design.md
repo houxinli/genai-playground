@@ -1,5 +1,7 @@
 # Translation System Design
 
+[Translation Studio](../../../apps/translation-studio/README.md) 是独立应用，运行、只读迁移和模型接入采用 [Studio 模块规范](../../../apps/translation-studio/docs/specs/00-architecture.md)。本文记录原翻译管线的架构与演进。
+
 > 状态：分阶段实施中。DocumentRevision/Segment、业务 Schema、fixture/golden、source adapter、
 > bilingual shadow renderer、legacy candidate import、translate task export/result import、
 > candidate deterministic QA、Sharded Artifact Store(#54)、DocumentVersion v2 + 保守选择策略(#50)
@@ -1723,3 +1725,7 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
   重渲染 study(不调 LLM);原文变(几乎不发生)才重注解。**
 - finish 任一段无 pass 时非零退出,并直接返回段号、源文、各 producer 候选与 finding,执行器只修失败行。
 - CLI 底层仍是 `translate-user`;日常用薄入口 `make annotate MODE=prepare/finish/status PROVIDER=pixiv WS=... [PRODUCER_PRIORITY=a,b]` 集中 workspace 路径。
+
+## 2026-12-10 独立重写
+
+用户批准将管理与执行重新实现为独立应用；新契约见 [Translation Studio specs](../../../apps/translation-studio/docs/specs/00-architecture.md)。旧系统协议和数据仍保留，只通过只读迁移接入；本文继续描述旧实现，不作为新应用已完成功能清单。

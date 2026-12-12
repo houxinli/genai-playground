@@ -1,0 +1,190 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261210-translation-studio",
+  "title": "独立翻译工作台重写",
+  "status": "complete",
+  "branch": "feat/translation-studio",
+  "objective": "模块 spec、只读迁移、持久队列与下载翻译打包上传闭环、Web UI 和部署说明",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "docs/superpowers/plans/2026-12-10-translation-studio.md",
+      "Makefile",
+      "docs/PROJECT_STATUS.md",
+      "tasks/translation/docs/system-design.md",
+      "agent/tasks/local-20261210-translation-studio",
+      ".github/workflows/translation-studio.yml",
+      "README.md",
+      "docs/README.md",
+      "tasks/translation/README.md",
+      "docs/journal/2026-12-11-translation-studio-verification.md",
+      "docs/journal/README.md"
+    ],
+    "out": [
+      "legacy data mutations",
+      "paperbridge deployment",
+      "unrelated tasks"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "docs/superpowers/plans/2026-12-10-translation-studio.md",
+      "purpose": "Implementation task sequence and contracts",
+      "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/specs/00-architecture.md",
+      "purpose": "Approved direction and module specs",
+      "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/verification.md",
+      "purpose": "Final acceptance, decisions and operating bounds",
+      "required": true
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "summary": "用户选择 A 并明确免除重复确认；先 spec 后实现。",
+      "reason": "User direction and inspected repository constraints",
+      "status": "active"
+    },
+    {
+      "id": "D2",
+      "summary": "独立 FastAPI + 原生 Web UI；旧数据只读；不部署线上。",
+      "reason": "User direction and inspected repository constraints",
+      "status": "active"
+    },
+    {
+      "id": "D3",
+      "summary": "基于 origin/main 6070067；原 feat/novels-dashboard 的 cleanup 和未合入改动保持原样。",
+      "reason": "User direction and inspected repository constraints",
+      "status": "active"
+    }
+  ],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "模块规格与实现计划",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "9 specs + bounded implementation plan"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "数据与迁移",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "canonical data and read-only import tests pass"
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "执行服务",
+      "status": "completed",
+      "depends_on": [
+        "S2"
+      ],
+      "acceptance": [
+        "durable jobs and provider/packaging/Drive tests pass"
+      ]
+    },
+    {
+      "id": "S4",
+      "title": "Web UI 与部署",
+      "status": "completed",
+      "depends_on": [
+        "S3"
+      ],
+      "acceptance": [
+        "API/JS/browser smoke pass"
+      ]
+    },
+    {
+      "id": "S5",
+      "title": "复核交付",
+      "status": "completed",
+      "depends_on": [
+        "S4"
+      ],
+      "acceptance": [
+        "review resolved, documentation and task state validated"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
+      "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python scripts/check_docs_drift.py",
+      "make agent-validate",
+      "git diff --check"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "161 Python and 14 Node passed on e192eed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python -m pytest tasks/translation/src -q -p no:cacheprovider",
+        "status": "passed",
+        "summary": "554 passed; inherited SWIG warnings.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "PYTHONDONTWRITEBYTECODE=1 conda run -n llm python scripts/check_docs_drift.py",
+        "status": "passed",
+        "summary": "Documentation drift check passed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed; completion guard also runs before commit.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "git diff --check",
+        "status": "passed",
+        "summary": "Whitespace checks passed; staged guard also runs before commit.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "Offline wheel build and isolated installation smoke",
+        "status": "passed",
+        "summary": "Declared setuptools build dependency used with Python 3.12; installed API, auth, YAML rejection and seven assets passed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      },
+      {
+        "command": "Local browser and authenticated HTTP acceptance",
+        "status": "passed",
+        "summary": "Auth, editing/history/restore, conflicts, paging, import, EPUB, report navigation, 390/1280 layouts and restart persistence passed.",
+        "timestamp": "2026-12-11T21:58:35.657972+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-20261211-studio-complete-codex",
+    "timestamp": "2026-12-11T21:58:35.657972+00:00",
+    "agent": "codex",
+    "observed_head": "e192eed4abbb0a132872bf7bde90c785e5f52da2",
+    "summary": "Standalone Studio delivery complete with acceptance evidence"
+  },
+  "next_task": null
+}

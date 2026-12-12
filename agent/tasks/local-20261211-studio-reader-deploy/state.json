@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261211-studio-reader-deploy",
+  "title": "Studio reader and paperbridge deployment",
+  "status": "complete",
+  "branch": "feat/translation-studio",
+  "objective": "Deploy private Studio with multilingual reading and paragraph translation peek",
+  "github": {
+    "issue": null,
+    "pull_request": 197
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261211-studio-reader-deploy",
+      "paperbridge integration worktree"
+    ],
+    "out": [
+      "broker actions",
+      "original data mutation"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/09-reader.md",
+      "purpose": "Reader and hosting contract",
+      "required": true
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "summary": "Reuse paperbridge login with owner-gated proxy and internal secret file",
+      "reason": "Keep private content private across devices",
+      "status": "active"
+    },
+    {
+      "id": "D2",
+      "summary": "Bootstrap existing published88snapshots only; preserve old pending edits",
+      "reason": "Existing server data is already authorized and avoids bulk local corpus transfer",
+      "status": "active"
+    },
+    {
+      "id": "D3",
+      "summary": "Independent auth gateway calls existing /auth/me; isolate deployment from broker API",
+      "reason": "Live API uses ibkr; translation deployment must preserve it",
+      "status": "active"
+    }
+  ],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "Reader and hosting support",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "Studio tests and browser reader pass"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "Paperbridge integration",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "Proxy and project checks pass"
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "Deploy and verify",
+      "status": "completed",
+      "depends_on": [
+        "S2"
+      ],
+      "acceptance": [
+        "HTTPS and owner data verified"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "176Python/20Node",
+        "timestamp": "2026-12-12T00:03:16.036663+00:00"
+      },
+      {
+        "command": "RUN_XIANGQI_CORE=false TRANSLATION_ONLY_DEPLOY=true ./scripts/promote_to_main.sh",
+        "status": "passed",
+        "summary": "Paperbridge6114b4f merged and deployed;496API43worker10Flappy236web + Studio passed",
+        "timestamp": "2026-12-12T00:03:16.036663+00:00"
+      },
+      {
+        "command": "HTTPS owner/non-owner smoke and legacy fingerprint comparison",
+        "status": "passed",
+        "summary": "401/403/200;88alignedworks;92legacyfiles unchanged;existingAPIcontainer unchanged",
+        "timestamp": "2026-12-12T00:03:16.036663+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Active task validation passed with implementation; final completion guard reruns before commit.",
+        "timestamp": "2026-12-12T00:04:02.756537+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-reader-deployed-codex",
+    "timestamp": "2026-12-12T00:03:16.036663+00:00",
+    "agent": "codex",
+    "observed_head": "5171dd520854d9bbdb5d4198260423ad3db12724",
+    "summary": "Paperbridge reader deployed with88published works and preserved legacy data"
+  },
+  "next_task": null
+}

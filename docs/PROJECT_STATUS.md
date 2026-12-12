@@ -3,7 +3,11 @@
 > 当前项目状态、组件健康度和开发计划的真相源。
 > 新的 agent / 新的对话优先读这份文档，再进入具体子系统文档。
 
-**最后更新**: 2026-07-18
+**最后更新**: 2026-12-11
+
+## Translation Studio（2026-12-11）
+
+独立翻译工作台已实现并完成本地验收：下载、只读迁移、版本审校、持久任务、API/Agent 翻译、TXT/EPUB 和 Google Drive 上传适配器均有模块 spec。入口见 [运行说明](../apps/translation-studio/README.md)、[模块规范](../apps/translation-studio/docs/specs/00-architecture.md) 和 [验收记录](../apps/translation-studio/docs/verification.md)。旧数据和旧功能分支保留；未部署 paperbridge，实际外部账号与容器运行尚未验收。以下原有状态段落继续描述 legacy translation 路线。
 
 ## Start Here
 
@@ -286,3 +290,9 @@ conda run -n llm python -m unittest tasks.translation.src.scripts.extract_chines
 conda run -n llm python -m unittest tasks.translation.src.core.quality_checker_test
 conda run -n llm python -m unittest tasks.translation.src.core.quality_checker_qc_format_test
 ```
+
+## 2026-12-10 — Translation Studio rewrite
+
+[Translation Studio](../apps/translation-studio/README.md) 已提供独立的中文 Web 工作台。包含作品与版本审校、Agent 交换、持久任务、只读迁移、术语、TXT/EPUB 和 Drive 收据。API 和 worker 使用同一工作台数据根，原翻译脚本继续使用原目录。
+
+运行入口为 make studio-install、make studio-serve、make studio-worker 和 make studio-test。开发验证使用合成资料与模拟的外部响应。Docker 和生产连接实测仍待部署环境验证，本次变更未部署。详见 [Studio 规范](../apps/translation-studio/docs/specs/00-architecture.md) 与 [实现计划](superpowers/plans/2026-12-10-translation-studio.md)。

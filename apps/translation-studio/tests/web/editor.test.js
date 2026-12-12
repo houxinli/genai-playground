@@ -1,0 +1,385 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
+import { test } from "node:test";
+import { showDocument } from "../../studio/web/library.js";
+import { showGlossary, showJobs, showImports } from "../../studio/web/operations.js";
+import { Drafts } from "../../studio/web/state.js";
+
+class Element extends EventTarget {
+  constructor(tag) {
+    super();
+    this.tag = tag;
+    this.children = [];
+    this.attributes = {};
+    this.classList = { add() {} };
+  }
+
+  setAttribute(key, value) {
+    this.attributes[key] = String(value);
+    if (key === "readonly") this.readOnly = true;
+  }
+
+  removeAttribute(key) { delete this.attributes[key]; }
+
+  append(...children) {
+    this.children.push(...children);
+    for (const child of children) {
+      if (child instanceof Element) child.parent = this;
+    }
+  }
+
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+
+  get textContent() {
+    return this.children.map((child) => child instanceof Element ? child.textContent : String(child)).join("");
+  }
+
+  set textContent(value) {
+    this.replaceChildren(value);
+  }
+
+  querySelector(selector) {
+    if (selector.startsWith("[data-index=")) {
+      return this.find((element) => selector === '[data-index="' + element.attributes["data-index"] + '"]');
+    }
+    return this.find((element) => element.tag === selector);
+  }
+
+  find(predicate) {
+    for (const child of this.children) {
+      if (!(child instanceof Element)) continue;
+      const match = predicate(child) ? child : child.find(predicate);
+      if (match) return match;
+    }
+  }
+
+  focus() {}
+  remove() {}
+
+  click() {
+    this.dispatchEvent(new Event("click"));
+  }
+}
+
+function locateButton(root, label) {
+  return root.find((element) => element.tag === "button" && element.textContent === label);
+}
+
+function type(element, value) {
+  element.value = value;
+  element.dispatchEvent(new Event("input"));
+}
+
+function editorLocked(element) {
+  for (let cursor = element; cursor; cursor = cursor.parent) {
+    if (cursor.disabled) return true;
+  }
+  return false;
+}
+
+function setup(t, api) {
+  const document = { createElement: (tag) => new Element(tag), body: new Element("body") };
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    downloads.push(blob);
+    return "blob:fixture";
+  });
+  const restoreTimeout = globalThis.setTimeout;
+  const restoreDocument = globalThis.document;
+  globalThis.setTimeout = (...args) => restoreTimeout(...args).unref();
+  globalThis.document = document;
+  t.after(() => {
+    globalThis.document = restoreDocument;
+    globalThis.setTimeout = restoreTimeout;
+  });
+  const downloads = [];
+  const context = {
+    root: new Element("main"), api, config: {}, active: () => true,
+    drafts: new Drafts(), persistDrafts() {}, notify() {}, perform: (operation) => operation(),
+  };
+  return { context, downloads };
+}
+
+const workId = "a".repeat(64);
+const revision1 = "b".repeat(64);
+const revision2 = "c".repeat(64);
+const version1 = "d".repeat(64);
+const version2 = "e".repeat(64);
+
+function work(revision = revision1, version = version1) {
+  const segments = [0, 1].map((index) => ({
+    id: revision + index, index, source: "日文原文。", text: "原来的译文。", flags: [],
+  }));
+  return {
+    id: workId, revision_id: revision, latest_revision_id: revision, provider: "local", creator_id: "test",
+    title: "合成作品", version_id: version, current_version_id: version, segments, versions: [],
+    segment_count: segments.length, segments_total: segments.length,
+  };
+}
+
+test("result template after reopening a changed work uses the previously exported bundle file", async (t) => {
+  let current = work();
+  let bundleGets = 0;
+  const { context, downloads } = setup(t, async (path) => {
+    if (!path.endsWith("/bundle")) return current;
+    bundleGets += 1;
+    return {
+      schema_version: 1, bundle_id: current.revision_id === revision1 ? "1".repeat(64) : "2".repeat(64),
+      document_id: workId, revision_id: current.revision_id, base_version_id: current.current_version_id,
+      segments: current.segments.map(({ id, index, source }) => ({ id, index, source })), glossary: [],
+    };
+  });
+
+  await showDocument(context, workId);
+  locateButton(context.root, "导出任务包").click();
+  await setImmediate();
+  const original = JSON.parse(await downloads[0].text());
+
+  current = work(revision2, version2);
+  context.root = new Element("main");
+  await showDocument(context, workId);
+  const file = context.root.find((element) => element.tag === "input" &&
+    element.attributes.name === "original_bundle");
+  file.files = [new File([downloads[0]], "bundle-original.json")];
+  locateButton(context.root, "下载结果模板").parent.parent.dispatchEvent(new Event("submit"));
+  await setImmediate();
+  const template = JSON.parse(await downloads[1].text());
+  assert.equal(template.bundle_id, original.bundle_id);
+  assert.equal(template.revision_id, revision1);
+  assert.equal(template.base_version_id, version1);
+  assert.deepEqual(template.translations, ["", ""]);
+  assert.equal(bundleGets, 1);
+});
+
+test("glossary save blocks edits and add/remove controls while a PUT is pending", async (t) => {
+  const revision = "1".repeat(64);
+  const original = { source: "雨", target: "雨水", scope: "global" };
+  const pending = Promise.withResolvers();
+  const requests = [];
+  const { context } = setup(t, async (_path, options) => {
+    if (!options) return { items: [original], revision_id: revision };
+    requests.push(options.body);
+    return pending.promise;
+  });
+  await showGlossary(context);
+  const target = context.root.find((node) => node.tag === "input" && node.value === "雨水");
+  type(target, "雨");
+  const form = context.root.querySelector("form");
+  form.dispatchEvent(new Event("submit"));
+  try {
+    assert.equal(requests.length, 1);
+    assert.equal(editorLocked(target), true, "active inputs must be locked");
+    assert.equal(editorLocked(locateButton(context.root, "添加术语")), true, "adding must be locked");
+    assert.equal(editorLocked(locateButton(context.root, "移除此术语")), true, "removing must be locked");
+    assert.equal(requests[0].expected_revision_id, revision);
+  } finally {
+    pending.resolve({ items: [requests[0].items[0]], revision_id: "2".repeat(64) });
+  }
+  await setImmediate();
+  const saved = context.root.find((node) => node.tag === "input" && node.value === "雨");
+  assert.equal(editorLocked(saved), false);
+  assert.equal(editorLocked(locateButton(context.root, "添加术语")), false);
+});
+
+test("opening another segment cannot re-enable an editor with a pending PATCH", async (t) => {
+  const pending = Promise.withResolvers();
+  const requests = [];
+  let current = work();
+  const { context } = setup(t, async (_path, options) => {
+    if (!options) return current;
+    requests.push(options.body);
+    return pending.promise;
+  });
+  await showDocument(context, workId);
+  const segment = (index) => context.root.querySelector('[data-index="' + index + '"]');
+  locateButton(segment(0), "编辑译文").click();
+  const first = segment(0).querySelector("textarea");
+  type(first, "先提交的译文。");
+  segment(0).querySelector("form").dispatchEvent(new Event("submit"));
+  try {
+    assert.equal(first.readOnly, true);
+    locateButton(segment(1), "编辑译文").click();
+    type(segment(1).querySelector("textarea"), "第二段草稿。");
+    const nextEditor = segment(0).querySelector("textarea");
+    assert.equal(nextEditor.readOnly, true, "rendered editor must also remain read-only");
+    assert.equal(locateButton(segment(0), "保存译文").disabled, true);
+    assert.equal(locateButton(segment(0), "关闭编辑").disabled, true);
+    assert.equal(requests.length, 1);
+  } finally {
+    current = work(revision1, version2);
+    current.segments[0].text = requests[0].text;
+    pending.resolve({ id: version2 });
+  }
+  await setImmediate();
+  assert.equal(segment(0).querySelector("textarea"), undefined);
+  assert.equal(segment(1).querySelector("textarea").textContent, "第二段草稿。");
+});
+
+async function submitFile(t, button, file) {
+  const form = button.parent.parent;
+  form.querySelector("input").files = [file];
+  const finished = Promise.withResolvers();
+  const removeAttribute = form.removeAttribute.bind(form);
+  t.mock.method(form, "removeAttribute", (name) => {
+    removeAttribute(name);
+    if (name === "aria-busy") finished.resolve();
+  });
+  form.dispatchEvent(new Event("submit"));
+  await finished.promise;
+  return form;
+}
+
+test("template handler accepts a generated bundle larger than the HTTP upload limit", async (t) => {
+  const uploadLimit = 20 * 1024 * 1024;
+  const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const source = "庭".repeat(80);
+  const segments = Array.from({ length: 65_000 }, (_, index) => ({
+    id: digest([revision1, index, source]), index, source,
+  }));
+  const core = {
+    base_version_id: version1, document_id: workId, glossary: [],
+    revision_id: revision1, schema_version: 1, segments,
+  };
+  const bundle = { ...core, bundle_id: digest(core) };
+  const sourceInput = JSON.stringify({
+    provider: "local", creator_id: "test", source_id: "large", title: "合成作品",
+    text: Array(segments.length).fill(source).join("\n"),
+  });
+  assert.ok(Buffer.byteLength(sourceInput) < uploadLimit);
+  const { context, downloads } = setup(t, async (path) => path.endsWith("/bundle") ? bundle : work());
+
+  await showDocument(context, workId);
+  locateButton(context.root, "导出任务包").click();
+  await setImmediate();
+  const original = new File([downloads[0]], "bundle-large.json", { type: "application/json" });
+  assert.ok(original.size > uploadLimit);
+  const form = await submitFile(t, locateButton(context.root, "下载结果模板"), original);
+
+  assert.equal(downloads.length, 2, form.textContent);
+  const template = JSON.parse(await downloads[1].text());
+  assert.equal(template.bundle_id, bundle.bundle_id);
+  assert.equal(template.translations.length, segments.length);
+  assert.ok(downloads[1].size < uploadLimit);
+});
+
+test("Agent result upload handler rejects files over 20 MiB before attempting the request", async (t) => {
+  const payload = JSON.stringify({
+    schema_version: 1, bundle_id: "1".repeat(64), document_id: workId,
+    revision_id: revision1, base_version_id: version1, producer: "fixture",
+    translations: ["x".repeat(20 * 1024 * 1024)],
+  });
+  let uploads = 0;
+  const { context } = setup(t, async (_path, options) => {
+    if (options?.method === "POST") uploads += 1;
+    return work();
+  });
+  await showDocument(context, workId);
+
+  const form = await submitFile(t, locateButton(context.root, "导入结果"), new File([payload], "result.json"));
+  assert.match(form.textContent, /文件超过 20 MiB/);
+  assert.equal(uploads, 0);
+});
+
+
+function jobEnvironment(t, context) {
+  const oldWindow = globalThis.window;
+  globalThis.window = { setTimeout: () => 0, clearTimeout() {} };
+  t.after(() => { globalThis.window = oldWindow; });
+  context.signal = new AbortController().signal;
+}
+
+test("queue pagination handlers open older jobs and return to the first page", async (t) => {
+  const { context } = setup(t, async (path) => {
+    const url = new URL(path, "https://studio.invalid/");
+    const older = url.searchParams.get("cursor") === workId;
+    return { items: [{ id: older ? version2 : workId, kind: "import", status: "queued" }],
+      next_cursor: older ? null : workId };
+  });
+  jobEnvironment(t, context);
+  await showJobs(context);
+  const next = locateButton(context.root, "下一页");
+  assert.ok(next);
+  next.click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + version2));
+  locateButton(context.root, "上一页").click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + workId));
+});
+
+test("finished partial import links to its own report and displays the error count", async (t) => {
+  const id = "d".repeat(32);
+  const job = { id: workId, kind: "import", status: "succeeded", result: {
+    files: 3, documents: 1, versions: 0, error_count: 2, id } };
+  const report = {id, relative_path: "原定文件", files: 3, documents: 1, versions: 0, skipped: 2,
+    errors: [{path: "bad.txt", message: "原文为空。"}], warnings: []};
+  const { context } = setup(t, async (path) => {
+    if (path === "imports/" + id) return report;
+    return path === "jobs/" + workId ? job : {items: [], total: 0};
+  });
+  jobEnvironment(t, context);
+  await showJobs(context, workId);
+  assert.ok(context.root.find((e) => e.attributes.href === "#/imports/" + id));
+  assert.match(context.root.textContent, /2 个错误/);
+  await showImports(context, id);
+  assert.match(context.root.textContent, /原定文件/);
+  assert.match(context.root.textContent, /bad.txt/);
+});
+
+test("uploaded TXT preview locks edits while pending and retains parsed identity and metadata on Save", async (t) => {
+  const pending = Promise.withResolvers();
+  let saved;
+  const source = {title: "作品名", provider: "pixiv", creator_id: "10", source_id: "20",
+    text: "第一段。", metadata: {tags: ["桜"]}};
+  const { context } = setup(t, async (path, options) => {
+    if (path === "imports/parse-txt") return pending.promise;
+    if (path === "documents") { saved = options.body; return { id: workId }; }
+    return { items: [], total: 0 };
+  });
+  context.navigate = () => {};
+  await showImports(context);
+  const file = context.root.find((e) => e.attributes.type === "file");
+  file.files = [new File(["---\nnovel_id: 20\n---\n第一段。"], "001.txt")];
+  file.dispatchEvent(new Event("change"));
+  await setImmediate();
+  const title = context.root.find((e) => e.attributes.name === "title");
+  const save = locateButton(context.root, "保存到作品库");
+  assert.ok(editorLocked(title) && editorLocked(save));
+  pending.resolve(source);
+  await setImmediate();
+  assert.equal(title.value, source.title);
+  assert.match(context.root.textContent, /桜/);
+  title.value = "手改标题";
+  let form = save.parent;
+  while (form.tag !== "form") form = form.parent;
+  form.dispatchEvent(new Event("submit"));
+  await setImmediate();
+  assert.deepEqual(saved, {...source, title: "手改标题"});
+});
+
+test("retrying a failed queue page request advances only one page", async (t) => {
+  let fail = true;
+  const { context } = setup(t, async (path) => {
+    const older = new URL(path, "https://studio.invalid/").searchParams.has("cursor");
+    if (older && fail) {
+      fail = false;
+      throw new Error("稍后重试");
+    }
+    return {items: [{id: older ? version2 : workId, kind: "import", status: "queued"}],
+      next_cursor: older ? null : workId};
+  });
+  jobEnvironment(t, context);
+  await showJobs(context);
+  locateButton(context.root, "下一页").click();
+  await setImmediate();
+  assert.match(context.root.textContent, /稍后重试/);
+  locateButton(context.root, "下一页").click();
+  await setImmediate();
+  assert.match(context.root.textContent, /第 2 页/);
+  locateButton(context.root, "上一页").click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + workId));
+});

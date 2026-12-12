@@ -8,7 +8,8 @@
 - 翻译系统目标设计：[`../tasks/translation/docs/system-design.md`](../tasks/translation/docs/system-design.md)
 - 稳定背景（环境/排障）：[`AGENT_CONTEXT.md`](AGENT_CONTEXT.md)
 - Journal 索引：[`journal/README.md`](journal/README.md)
-- 翻译任务主文档：[`../tasks/translation/README.md`](../tasks/translation/README.md)
+- 独立翻译工作台：[Translation Studio](../apps/translation-studio/README.md)
+- 旧翻译任务主文档：[`../tasks/translation/README.md`](../tasks/translation/README.md)
 - 翻译脚本说明：[`../tasks/translation/scripts/README.md`](../tasks/translation/scripts/README.md)
 
 ## 使用建议

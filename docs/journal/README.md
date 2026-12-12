@@ -17,6 +17,9 @@
 
 ## 📅 2026年
 
+### 12月
+- [2026-12-10 Translation Studio 独立工作台](./2026-12-10-translation-studio.md)
+
 ### 10月
 - [2026-10-27 ytmusic 选版搬到 paperbridge 网页](./2026-10-27-ytmusic-paperbridge.md)
 - [2026-11-11 ytmusic 本地跟随网页上的增删移改](./2026-11-11-ytmusic-web-membership.md)
@@ -142,3 +145,5 @@
 ---
 
 **最后更新**: 2026-06-13
+
+- [2026-12-11 · Translation Studio 最终验收](2026-12-11-translation-studio-verification.md) — 独立工作台、审查闭环与数据保留验证。
