@@ -19,6 +19,7 @@ from .api_boundary import APIBoundary
 from .api_models import (AgentResult, GlossaryInput, ImportSelection, JobInput, SegmentEdit,
                          SourceInput, TxtUpload, VersionRestore)
 from .config import Settings
+from .codex_bridge import pairing_status
 from .drive import list_uploads
 from .errors import ConflictError, NotFoundError, StudioError, ValidationError
 from .job_inputs import validate_payload
@@ -34,7 +35,7 @@ from .translation import export_bundle, import_result
 _WEB = Path(__file__).with_name("web")
 Offset = Annotated[int, Query(ge=0)]
 Limit = Annotated[int, Query(ge=1, le=200)]
-_TRANSLATION_BINDING = ("revision_id", "base_version_id", "model")
+_TRANSLATION_BINDING = ("revision_id", "base_version_id", "model", "bundle_id")
 _CLIENT_ERRORS = {NotFoundError: 404, ConflictError: 409, ValidationError: 422}
 
 
@@ -42,9 +43,14 @@ def _page(items: list, offset: int, limit: int) -> dict:
     return {"items": items[offset:offset + limit], "total": len(items)}
 
 
+def _public_job(job: dict) -> dict:
+    return {k: v for k, v in job.items() if k not in {"lease_owner", "lease_until"}}
+
+
 def _config(settings: Settings) -> dict:
     refresh_drive = settings.google_client_id and settings.google_client_secret and settings.google_refresh_token
     return {
+        **pairing_status(settings.data_dir),
         "llm_configured": bool(settings.llm_api_key and settings.llm_model and settings.llm_base_url),
         "drive_configured": bool(settings.drive_folder_id and (settings.google_access_token or refresh_drive)),
         "pixiv_configured": bool(settings.pixiv_refresh_token),
@@ -108,6 +114,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def enqueue(kind: str, payload: dict, idempotency_key: str | None = None) -> dict:
         validate_payload(kind, payload)
+        if kind == "translate" and payload.get("executor") == "codex" and "segment_indices" in payload:
+            payload = payload | {"segment_indices": sorted(payload["segment_indices"])}
+        if "bundle_id" in payload:
+            raise ValidationError("任务包由服务端签发。")
         previous = replay(kind, payload, idempotency_key)
         if previous is not None:
             return previous
@@ -119,6 +129,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if previous is not None:
                 return previous
             raise
+
+    def check_executor(payload: dict) -> None:
+        availability = _config(settings)
+        if payload.get("executor") == "codex":
+            if not availability["codex_paired"]:
+                raise ValidationError("尚未连接 Mac 上的 Codex，可先导出 Agent 任务包。")
+        elif not availability["llm_configured"]:
+            raise ValidationError("API 模型或密钥尚未配置，请改选 Codex 或手动 Agent。")
 
     def validated_payload(kind: str, payload: dict) -> dict:
         if kind == "translate":
@@ -137,6 +155,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise ValidationError("段落编号超出范围。")
                 if document["stale"] or document["current_version_id"] is None:
                     raise ConflictError("定向重译需要当前原文的完整译文。")
+            check_executor(payload)
+            if payload.get("executor") == "codex":
+                frozen.pop("model")
+                bundle = export_bundle(library, document["id"])
+                if any(bundle[key] != value for key, value in frozen.items()):
+                    raise ConflictError("原文或译文已改变，请刷新作品。")
+                frozen["bundle_id"] = bundle["bundle_id"]
             payload = payload | frozen
         elif kind == "package":
             for document_id in payload["document_ids"]:
@@ -185,7 +210,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @router.get("/dashboard")
     def dashboard() -> dict:
         documents = library.list_documents()
-        jobs = queue.list_jobs(10)
+        jobs = [_public_job(job) for job in queue.list_jobs(10)]
         return {
             "documents": len(documents),
             "translated": sum(bool(doc["current_version_id"]) and not doc["stale"] for doc in documents),
@@ -262,15 +287,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/jobs")
     def jobs(limit: Limit = 100, cursor: str | None = None) -> dict:
-        return queue.job_page(limit, cursor)
+        page = queue.job_page(limit, cursor)
+        page["items"] = [_public_job(entry) for entry in page["items"]]
+        return page
 
     @router.post("/jobs", status_code=202)
     def create_job(job: JobInput) -> dict:
-        return enqueue(job.kind, job.payload, job.idempotency_key)
+        return _public_job(enqueue(job.kind, job.payload, job.idempotency_key))
 
     @router.get("/jobs/{job_id}")
     def job(job_id: str) -> dict:
-        return queue.get(job_id)
+        return _public_job(queue.get(job_id))
 
     @router.get("/jobs/{job_id}/events")
     def job_events(job_id: str, offset: Offset = 0, limit: Limit = 100) -> dict:
@@ -281,11 +308,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.post("/jobs/{job_id}/cancel")
     def cancel_job(job_id: str) -> dict:
-        return queue.cancel(job_id)
+        return _public_job(queue.cancel(job_id))
 
     @router.post("/jobs/{job_id}/retry")
     def retry_job(job_id: str) -> dict:
-        return queue.retry(job_id)
+        entry = queue.get(job_id)
+        if entry["kind"] == "translate":
+            payload = entry["payload"]
+            check_executor(payload)
+            if payload.get("executor", "api") == "api" and payload.get("model") != settings.llm_model:
+                raise ConflictError("API 模型配置已变化，请重新选择翻译方式。")
+        return _public_job(queue.retry(job_id))
 
     @router.get("/import-roots")
     def import_roots() -> dict:

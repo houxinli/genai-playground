@@ -12,7 +12,7 @@
 - 新业务代码不 import 旧 translation core。保留格式和经验，通过只读迁移适配器接入；不复制旧大模块。
 
 ## 模块
-[数据](01-library.md) · [下载](02-downloads.md) · [队列](03-jobs.md) · [翻译与审校](04-translation.md) · [打包](05-packaging.md) · [Drive](06-drive.md) · [API/UI](07-web.md) · [迁移部署](08-migration-deployment.md)。
+[数据](01-library.md) · [下载](02-downloads.md) · [队列](03-jobs.md) · [翻译与审校](04-translation.md) · [打包](05-packaging.md) · [Drive](06-drive.md) · [API/UI](07-web.md) · [迁移部署](08-migration-deployment.md) · [阅读](09-reader.md) · [溯源](10-corpus-provenance.md) · [行内读音](11-inline-readings.md) · [Codex 翻译](12-codex-translation.md)。
 
 ## 运行结构
 

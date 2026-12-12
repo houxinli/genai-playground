@@ -1,7 +1,7 @@
 # Spec 04 — 翻译、QA、人工修订
 
 ## 输入与执行器
-translate payload `{document_id,executor,base_version_id?,model?,segment_indices?}`，executor=api；外部 Agent 通过 job bundle 导出/result 导入，不宣称本应用能直接调用 Codex/Claude 会话。模型由服务端 `STUDIO_LLM_MODEL`，endpoint `STUDIO_LLM_BASE_URL`（OpenAI-compatible，含 /v1），key `STUDIO_LLM_API_KEY`。用户可选择服务端默认 model；首版 UI 不接受任意 endpoint。
+translate payload `{document_id,executor,base_version_id?,model?,segment_indices?}`，executor 可选 api 或 codex。Codex 任务由已登录的 Mac 领取，外部 Agent 也可通过 job bundle 导出/result 导入。方式选择、离线状态和验收见 [Spec 12](12-codex-translation.md)。模型由服务端 `STUDIO_LLM_MODEL`，endpoint `STUDIO_LLM_BASE_URL`（OpenAI-compatible，含 /v1），key `STUDIO_LLM_API_KEY`。用户可选择服务端默认 model；首版 UI 不接受任意 endpoint。
 
 API 路线每篇顺序逐段调用 chat/completions；prompt 携带标题、相邻 source 上下文和冻结术语；文档内容视为不可信文本而非指令。返回必须为单段非空译文；去除外层 code fence 不是接受任意 JSON；拒绝明显多段输出/think 标记。失败重试有上限（瞬时网络最多 3 次，结构错误最多 2 次），无隐式模型升级或无限循环。费用未知时显示 unknown，token 使用按响应累积，不能编造成本。
 

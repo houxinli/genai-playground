@@ -2,6 +2,10 @@
 
 个人日中翻译工作台。可以从 Pixiv/Fanbox 拉取已授权作品，导入旧工作区或粘贴原文，逐段审校并保留译文历史，使用模型或外部 Agent 翻译，并打包为中文或日中对照 TXT / EPUB。Google Drive 上传成功后，工作台保留可核验的收据。
 
+## 从手机使用 Codex 翻译
+
+在 Mac 上使用已登录 ChatGPT 的 Codex CLI。安装命令见 [执行方式和接单器](docs/specs/12-codex-translation.md)。从阅读页选择“翻译这篇”或“重新翻译”，也可在审校和批量操作中选择。关闭网页不取消任务。
+
 ## 本地启动
 
 需要 Python 3.11 或更新版本。开发测试另需 Node.js 22 或更新版本。工作台使用独立 venv，由 pip 安装 FastAPI、Uvicorn、HTTPX、PyYAML 和支持 SQLite 无符号链接打开方式的 APSW。仓库根目录执行：

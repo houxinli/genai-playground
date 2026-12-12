@@ -11,7 +11,7 @@ BOUND_ROOT_PATTERN = r"^[0-9]{1,10}-[0-9a-f]{64}$"
 _FIELDS = {
     "import": {"root_id", "relative_path"},
     "download": {"creator_id", "provider", "limit"},
-    "translate": {"document_id", "revision_id", "executor", "base_version_id", "model", "segment_indices"},
+    "translate": {"document_id", "revision_id", "executor", "base_version_id", "model", "segment_indices", "bundle_id"},
     "package": {"document_ids", "variant", "format", "title"},
     "upload": {"package_id"},
 }
@@ -39,7 +39,13 @@ def validate_payload(kind, payload):
         checked(type(payload.get("limit", 20)) is int and 1 <= payload.get("limit", 20) <= 500)
     elif kind == "translate":
         require_id(payload.get("document_id"))
-        checked(payload.get("executor", "api") == "api")
+        executor = payload.get("executor", "api")
+        checked(executor in ("api", "codex"))
+        if "bundle_id" in payload:
+            checked(executor == "codex")
+            require_id(payload["bundle_id"])
+        if executor == "codex":
+            checked("model" not in payload)
         if "revision_id" in payload:
             require_id(payload["revision_id"])
         if payload.get("base_version_id") is not None:

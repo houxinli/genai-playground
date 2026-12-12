@@ -1,5 +1,6 @@
 import { allPages, parseJSON, readTextFile, saveBlob, saveJSON } from "./client.js";
 import { workBadge, workLink } from "./library.js";
+import { macStatus, openTranslation } from "./translation-picker.js";
 import { formatBytes, formatDate, jobKinds, providers, statusLabel } from "./state.js";
 import { badge, button, empty, feedback, field, h, input, linkButton, loading, pageTitle, pager, panel, select, submit } from "./ui.js";
 
@@ -10,7 +11,9 @@ function jobState(job) {
   const label = job.cancel_requested && job.status === "running" ? "取消中" : statusLabel(job.status);
   return badge(label, job.status);
 }
-const jobName = (job) => jobKinds[job.kind] || "任务";
+const isCodex = (job) => job?.kind === "translate" && job.payload?.executor === "codex";
+const waitingForMac = (job) => isCodex(job) && job.status === "queued";
+const jobName = (job) => isCodex(job) ? "Codex 翻译" : jobKinds[job.kind] || "任务";
 
 export async function showDashboard(context) {
   const data = await context.api("dashboard");
@@ -49,8 +52,11 @@ function jobResult(job) {
   const result = job.result;
   if (job.kind === "translate") {
     return h("div", { class: "stack" },
-      linkButton("查看作品译文", "#/library/" + result.document_id),
-      h("p", { class: "quiet" }, "版本 " + shortId(result.version_id) + " · 费用 " + (result.cost ?? "未知")),
+      h("div", { class: "actions" },
+        linkButton("阅读译文", "#/read/" + result.document_id, "primary"),
+        linkButton("审校译文", "#/library/" + result.document_id)),
+      h("p", { class: "quiet" }, "版本 " + shortId(result.version_id) +
+        (isCodex(job) ? " · 使用 Codex 额度" : " · 费用 " + (result.cost ?? "未知"))),
       Object.keys(result.usage || {}).length > 0 &&
         h("dl", { class: "fact-list" }, Object.entries(result.usage).map(([label, value]) =>
           h("div", {}, h("dt", {}, ({ prompt_tokens: "输入 token", completion_tokens: "输出 token",
@@ -106,13 +112,15 @@ export async function showJobs(context, identity) {
         context.api("jobs/" + identity),
         context.api("jobs/" + identity + "/events?offset=" + eventOffset + "&limit=" + eventLimit),
       ]) : [null, { items: [], total: 0 }];
+      const config = waitingForMac(job) || jobs.items.some(waitingForMac)
+        ? await context.api("config").catch(() => null) : null;
       if (!context.active()) return;
       state.replaceChildren();
       if (target !== cursors) cursors.splice(0, cursors.length, ...target);
-      const visibleState = JSON.stringify([jobs, job, events]);
+      const visibleState = JSON.stringify([jobs, job, events, config?.codex_online, config?.codex_paired]);
       if (force || visibleState !== fingerprint) {
         fingerprint = visibleState;
-        draw(jobs, job, events);
+        draw(jobs, job, events, config);
       }
     } catch (error) {
       if (context.active() && error.name !== "AbortError") {
@@ -154,24 +162,31 @@ export async function showJobs(context, identity) {
     else update(true, target);
   }
 
-  function draw(page, job, events) {
+  function draw(page, job, events, config) {
     const jobs = page.items;
     const queue = jobs.length ? h("ul", { class: "queue-list" },
       jobs.map((item) => h("li", { class: item.id === identity ? "active" : "" },
         h("a", { href: "#/jobs/" + item.id, "aria-current": item.id === identity ? "true" : null },
           h("div", {}, h("strong", {}, jobName(item)),
-            h("small", { class: "row-meta" }, formatDate(item.created_at) + " · " + shortId(item.id))),
+            h("small", { class: "row-meta" }, formatDate(item.created_at) + " · " + shortId(item.id)),
+            waitingForMac(item) && config && macStatus(config)),
           jobState(item))))) : empty("暂无任务", "在作品库选择作品，即可提交翻译或打包。", linkButton("前往作品库", "#/library"));
     const controls = job ? h("div", { class: "actions" },
       (job.status === "queued" || job.status === "running") && !job.cancel_requested &&
         button("取消任务", (event) => change("cancel", event)),
-      (job.status === "failed" || job.status === "cancelled") && button("重试任务", (event) => change("retry", event), "primary")) : null;
+      (job.status === "failed" || job.status === "cancelled") && (job.kind === "translate"
+        ? button("重试或切换方式", () => openTranslation(context, { retryJob: job }), "primary")
+        : button("重试任务", (event) => change("retry", event), "primary"))) : null;
     const progress = job?.total > 0 && h("div", { class: "job-progress" },
       h("progress", { max: job.total, value: job.completed, "aria-label": "任务进度" }),
       h("span", {}, job.completed + " / " + job.total));
     const details = job && h("div", { class: "stack job-detail" },
       panel(jobName(job), h("div", { class: "stack" },
         h("div", { class: "actions" }, jobState(job), h("span", { class: "quiet" }, "尝试 " + job.attempt + " 次")),
+        waitingForMac(job) && feedback(!config ? "正在排队，暂时无法获取 Mac 状态。"
+          : !config.codex_paired ? "Mac 未配对，任务仍在排队。请重新连接 Mac 上的 Codex。"
+          : config.codex_online ? "Mac 在线，正在排队等待 Codex 接单。可以关闭页面。"
+            : "Mac 离线，任务将在 Mac 上线后执行。可以关闭页面。"),
         progress,
         job.progress && h("p", {}, job.progress),
         h("p", { class: "quiet" }, "最后更新 " + formatDate(job.updated_at)),
@@ -569,9 +584,15 @@ export async function showSettings(context) {
   if (!context.active()) return;
   context.root.replaceChildren(
     pageTitle("设置", "查看服务端连接配置。连接结果以任务记录为准。", [button("刷新状态", context.refresh)]),
-    h("div", { class: "settings-grid" }, connections.map(([key, label, variables]) =>
-      panel(label, h("div", { class: "stack" },
-        key === "llm_configured" && h("p", {}, "模型 " + (config.model || "未指定")),
-        h("ul", { class: "variable-list" }, variables.map((variable) => h("li", {}, h("code", {}, variable))))),
-      badge(config[key] ? "已配置" : "未配置", config[key] ? "translated" : "neutral")))));
+    h("div", { class: "settings-grid" },
+      panel("Codex", h("div", { class: "stack" },
+        h("p", {}, "通过 Mac 上已登录的 ChatGPT 账号翻译。只有主动提交或重试 Codex 任务才会使用该账号的 Codex 额度。"),
+        h("p", { class: "quiet" }, config.codex_paired
+          ? "在线状态取决于 Mac 最近是否连接工作台。休眠时任务排队等待，手机可以关闭页面。"
+          : "配对前，可在翻译方式中选择外部 Agent，手动交换 JSON 任务包。")), macStatus(config)),
+      connections.map(([key, label, variables]) =>
+        panel(label, h("div", { class: "stack" },
+          key === "llm_configured" && h("p", {}, "模型 " + (config.model || "未指定")),
+          h("ul", { class: "variable-list" }, variables.map((variable) => h("li", {}, h("code", {}, variable))))),
+        badge(config[key] ? "已配置" : "未配置", config[key] ? "translated" : "neutral")))));
 }

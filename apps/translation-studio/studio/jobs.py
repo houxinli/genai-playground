@@ -128,6 +128,15 @@ class JobQueue:
                 if old["kind"] != kind or old["payload"] != encoded:
                     raise ConflictError("同一幂等键的任务参数已改变。")
                 return _decode(old)
+            if kind == "translate" and payload.get("executor") == "codex":
+                previous = db.execute(
+                    "SELECT * FROM jobs WHERE kind='translate' AND status IN ('queued','running') AND payload=?",
+                    (encoded,),
+                ).fetchone()
+                if previous:
+                    if idempotency_key is not None:
+                        raise ConflictError("已有相同翻译任务，请查看任务队列。")
+                    return _decode(previous)
             identity, now = secrets.token_hex(32), utc_now()
             db.execute(
                 "INSERT INTO jobs(id,kind,payload,status,created_at,updated_at,idem) VALUES(?,?,?,'queued',?,?,?)",
@@ -178,7 +187,7 @@ class JobQueue:
         )
         JobQueue._event(db, job_id, error or status, "error" if status == "failed" else "info")
 
-    def claim(self, worker_id, lease_seconds=60):
+    def claim(self, worker_id, lease_seconds=60, *, codex=False):
         if not worker_id or not 0 < lease_seconds <= 86400:
             raise ValidationError("租约参数无效。")
         with self._connection(write=True) as db:
@@ -194,7 +203,9 @@ class JobQueue:
                     self._release(db, row["id"], "queued")
                     db.execute("UPDATE jobs SET losses=losses+1 WHERE id=?", (row["id"],))
             row = db.execute(
-                "SELECT id FROM jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+                """SELECT id FROM jobs WHERE status='queued'
+                   AND (kind='translate' AND coalesce(json_extract(payload,'$.executor'),'api')='codex')=?
+                   ORDER BY created_at,id LIMIT 1""", (int(codex),)
             ).fetchone()
             if not row:
                 return None
@@ -222,6 +233,18 @@ class JobQueue:
         with self._connection(write=True) as db:
             self._owned(db, job_id, worker_id)
             yield
+
+    @contextmanager
+    def publication(self, job_id, owner, result):
+        """在同一写锁内检查租约、提交作品并完成任务。"""
+        with self._connection(write=True) as db:
+            self._owned(db, job_id, owner)
+            yield
+            info = result()
+            count = info["translated"]
+            db.execute("UPDATE jobs SET completed=?, total=?, progress=? WHERE id=?",
+                       (count, count, "译文已发布。", job_id))
+            self._release(db, job_id, "succeeded", result=canonical_json(info).decode())
 
     def heartbeat(self, job_id, worker_id, lease_seconds=60):
         with self._connection(write=True) as db:
@@ -269,7 +292,13 @@ class JobQueue:
 
     def retry(self, job_id):
         with self._connection(write=True) as db:
-            if self._row(db, job_id)["status"] not in ("failed", "cancelled"):
+            row = self._row(db, job_id)
+            if row["kind"] == "translate" and db.execute(
+                "SELECT 1 FROM jobs WHERE kind='translate' AND payload=? AND status IN ('queued','running') AND id!=?",
+                (row["payload"], job_id),
+            ).fetchone():
+                raise ConflictError("已有相同翻译任务正在等待或执行。")
+            if row["status"] not in ("failed", "cancelled"):
                 raise ConflictError("仅失败或取消的任务可以重试。")
             db.execute(
                 """UPDATE jobs SET status='queued',error=NULL,cancel_requested=0,completed=0,total=0,

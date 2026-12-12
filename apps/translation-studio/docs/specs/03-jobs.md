@@ -8,7 +8,7 @@ kind：`download, translate, package, upload, import`。状态：`queued → run
 ## 接口
 - `enqueue(kind,payload,idempotency_key=None)->dict`，同 key 同 payload 返回原任务；同 key 不同 payload 冲突。
 - `job_page(limit=100,cursor=None)->{items,next_cursor}` 按创建时间和 ID 倒序读取。游标为上一页最后一条记录的 ID，下一页从其创建时间和 ID 之后继续。空游标表示首页，返回 null 表示结束。另提供 `list_jobs(limit=100)->list[dict]`, `get(job_id)->dict`, `events(job_id)->list[dict]`。
-- `claim(worker_id,lease_seconds=60)->dict|None` 原子领取一个；回收过期 running，最大尝试 3 次，超过后 failed（worker_lost）。
+- `claim(worker_id,lease_seconds=60,*,codex=False)->dict|None` 默认只取服务端任务，codex=True 专取 Mac 任务。网页不返回租约字段。 原子领取一个；回收过期 running，最大尝试 3 次，超过后 failed（worker_lost）。
 - `heartbeat(job_id,worker_id,lease_seconds=60)` 续租。
 - `progress(job_id,worker_id,completed,total,message)`、`finish(job_id,worker_id,result)`、`fail(job_id,worker_id,error)` 必须检查 lease ownership/expiry，过期 worker 不能提交。
 - `cancel(job_id)`、`retry(job_id)`、`is_cancelled(job_id,worker_id)->bool`。

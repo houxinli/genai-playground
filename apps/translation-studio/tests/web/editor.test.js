@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
-import { showDocument } from "../../studio/web/library.js";
-import { showGlossary, showJobs, showImports } from "../../studio/web/operations.js";
+import { showReader } from "../../studio/web/reader.js";
+import { showDocument, showLibrary } from "../../studio/web/library.js";
+import { showGlossary, showJobs, showImports, showSettings } from "../../studio/web/operations.js";
 import { Drafts } from "../../studio/web/state.js";
 
 class Element extends EventTarget {
@@ -12,7 +13,8 @@ class Element extends EventTarget {
     this.tag = tag;
     this.children = [];
     this.attributes = {};
-    this.classList = { add() {} };
+    this.classList = { add() {}, toggle() {} };
+    this.style = { setProperty() {} };
   }
 
   setAttribute(key, value) {
@@ -58,7 +60,16 @@ class Element extends EventTarget {
   }
 
   focus() {}
-  remove() {}
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+  }
+
+  showModal() { this.open = true; }
+
+  close() {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  }
 
   click() {
     this.dispatchEvent(new Event("click"));
@@ -382,4 +393,265 @@ test("retrying a failed queue page request advances only one page", async (t) =>
   locateButton(context.root, "上一页").click();
   await setImmediate();
   assert.ok(context.root.find((e) => e.attributes.href === "#/jobs/" + workId));
+});
+
+function selectMethod(dialog, value) {
+  const radio = dialog.find((control) => control.attributes.type === "radio" && control.value === value);
+  assert.ok(radio);
+  if (!radio.disabled) {
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change"));
+  }
+  return radio;
+}
+
+async function openPicker(context, label, root = context.root) {
+  locateButton(root, label).click();
+  await setImmediate();
+  const dialog = context.root.querySelector("dialog");
+  assert.ok(dialog?.open);
+  return dialog;
+}
+
+test("untranslated reader checks current Mac status and never queues until explicit submit", async (t) => {
+  const posts = [];
+  const pending = Promise.withResolvers();
+  const { context } = setup(t, async (path, options) => {
+    if (path === "config") return { codex_paired: true, codex_online: false, llm_configured: false };
+    if (options) {
+      posts.push([path, options]);
+      return pending.promise;
+    }
+    return work(revision1, null);
+  });
+  jobEnvironment(t, context);
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => "off" } });
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+    else delete globalThis.localStorage;
+  });
+  Object.assign(window, { addEventListener() {}, matchMedia: () => ({ matches: true }) });
+  Object.assign(document, { addEventListener() {}, querySelector() {} });
+  context.config = { llm_configured: true };
+  let route;
+  context.navigate = (value) => { route = value; };
+  await showReader(context, workId);
+  const dialog = await openPicker(context, "翻译这篇");
+  assert.equal(selectMethod(dialog, "api").disabled, true);
+  assert.match(dialog.textContent, /Mac 离线/);
+  assert.match(dialog.textContent, /Codex 额度/);
+  assert.ok(dialog.find((e) => e.tag === "button" && e.disabled));
+  selectMethod(dialog, "codex");
+  assert.equal(posts.length, 0);
+  const submit = locateButton(dialog, "提交 Codex 翻译");
+  submit.click();
+  assert.equal(submit.disabled, true);
+  submit.click();
+  pending.resolve({ id: version1 });
+  await setImmediate();
+  assert.deepEqual(posts, [["jobs", { method: "POST", body: { kind: "translate", payload: {
+    executor: "codex", document_id: workId, revision_id: revision1, base_version_id: null,
+  } } }]]);
+  assert.equal(route, "jobs/" + version1);
+});
+
+test("review offers manual JSON exchange without sending a translation job", async (t) => {
+  const requests = [];
+  const { context, downloads } = setup(t, async (path, options) => {
+    if (path === "config") return { codex_paired: false, llm_configured: false };
+    if (path.endsWith("/bundle")) return { bundle_id: version1 };
+    if (options) requests.push(path);
+    return work();
+  });
+  context.navigate = () => {};
+  await showDocument(context, workId);
+  const dialog = await openPicker(context, "全文翻译");
+  assert.equal(selectMethod(dialog, "codex").disabled, true);
+  assert.match(dialog.textContent, /未配对/);
+  selectMethod(dialog, "agent");
+  locateButton(dialog, "导出任务包").click();
+  await setImmediate();
+  assert.equal(downloads.length, 1);
+  await submitFile(t, locateButton(dialog, "导入结果"), new File(["{}"], "result.json"));
+  assert.deepEqual(requests, ["documents/" + workId + "/result"]);
+});
+
+test("segment retry keeps the selected index and cannot send a full Agent bundle", async (t) => {
+  const requests = [];
+  const { context } = setup(t, async (path, options) => {
+    if (path === "config") return { codex_paired: true, codex_online: true, llm_configured: true, model: "test-model" };
+    if (!options) return work();
+    requests.push(options.body);
+    throw new Error("版本冲突");
+  });
+  await showDocument(context, workId);
+  const segment = context.root.querySelector('[data-index="1"]');
+  const dialog = await openPicker(context, "单段重译", segment);
+  assert.match(dialog.textContent, /第 2 段/);
+  assert.match(dialog.textContent, /test-model/);
+  assert.equal(selectMethod(dialog, "agent").disabled, true);
+  selectMethod(dialog, "api");
+  assert.equal(requests.length, 0);
+  locateButton(dialog, "提交 API 翻译").click();
+  await setImmediate();
+  assert.deepEqual(requests, [{ kind: "translate", payload: {
+    executor: "api", document_id: workId, base_version_id: version1, revision_id: revision1, segment_indices: [1],
+  } }]);
+  assert.match(dialog.textContent, /版本冲突/);
+  assert.equal(dialog.open, true);
+});
+
+test("batch applies one choice, retaining only rejected works in the selection", async (t) => {
+  const works = [work(), { ...work(revision2, null), id: version2 }];
+  const requests = [];
+  const { context } = setup(t, async (path, options) => {
+    if (path === "config") return { codex_paired: true, codex_online: true };
+    if (!options) return { total: works.length, items: works };
+    requests.push(options.body.payload);
+    if (requests.length === 2) throw new Error("版本冲突");
+    return { id: workId };
+  });
+  context.selection = new Map(works.map((doc) => [doc.id, doc]));
+  context.libraryState = { filters: {}, offset: 0 };
+  await showLibrary(context);
+  const dialog = await openPicker(context, "批量翻译");
+  assert.match(dialog.textContent, /2 篇/);
+  selectMethod(dialog, "codex");
+  assert.equal(requests.length, 0);
+  locateButton(dialog, "提交 Codex 翻译").click();
+  await setImmediate();
+  assert.deepEqual(requests, works.map((doc) => ({
+    executor: "codex", document_id: doc.id, base_version_id: doc.current_version_id, revision_id: doc.revision_id,
+  })));
+  assert.deepEqual([...context.selection.keys()], [version2]);
+});
+
+function translationJob(t, job, requests, config = { codex_paired: true, codex_online: false }) {
+  const { context } = setup(t, async (path, options) => {
+    if (options) {
+      requests.push([path, options]);
+      return { id: version2 };
+    }
+    if (path === "config") return config;
+    if (path.startsWith("documents/")) return work();
+    if (path === "jobs/" + job.id) return job;
+    if (path.startsWith("jobs?")) return { items: [job] };
+    return { items: [], total: 0 };
+  });
+  jobEnvironment(t, context);
+  context.navigate = () => {};
+  return context;
+}
+
+test("a failed legacy API job can switch to Codex without retrying the broken API", async (t) => {
+  const payload = {
+    document_id: workId, revision_id: revision1, base_version_id: version1, segment_indices: [1], model: "old",
+  };
+  const job = { id: version1, kind: "translate", status: "failed", payload };
+  const requests = [];
+  const context = translationJob(t, job, requests);
+  await showJobs(context, job.id);
+  assert.match(context.root.textContent, /API 翻译/);
+  assert.equal(locateButton(context.root, "重试任务"), undefined);
+  const dialog = await openPicker(context, "重试或切换方式");
+  assert.equal(selectMethod(dialog, "api").disabled, true);
+  assert.equal(requests.length, 0);
+  selectMethod(dialog, "codex");
+  locateButton(dialog, "提交 Codex 翻译").click();
+  await setImmediate();
+  assert.deepEqual(requests, [["jobs", { method: "POST", body: { kind: "translate", payload: {
+    document_id: workId, revision_id: revision1, base_version_id: version1, segment_indices: [1], executor: "codex",
+  } } }]]);
+});
+
+test("a same-method retry requires a choice and reuses its job", async (t) => {
+  const payload = { document_id: workId, revision_id: revision1, base_version_id: version1, executor: "codex" };
+  const job = { id: version1, kind: "translate", status: "cancelled", payload };
+  const requests = [];
+  const context = translationJob(t, job, requests);
+  await showJobs(context, job.id);
+  const dialog = await openPicker(context, "重试或切换方式");
+  selectMethod(dialog, "codex");
+  assert.equal(requests.length, 0);
+  locateButton(dialog, "重试 Codex 翻译").click();
+  await setImmediate();
+  assert.deepEqual(requests, [["jobs/" + version1 + "/retry", { method: "POST" }]]);
+});
+
+test("queued and completed Codex jobs show the Mac state, cancellation and reader link", async (t) => {
+  const job = { id: version1, kind: "translate", status: "queued", payload: { executor: "codex", document_id: workId } };
+  const requests = [];
+  const context = translationJob(t, job, requests);
+  await showJobs(context, job.id);
+  assert.match(context.root.textContent, /Codex 翻译/);
+  assert.match(context.root.textContent, /Mac 离线/);
+  locateButton(context.root, "取消任务").click();
+  await setImmediate();
+  assert.equal(requests[0][0], "jobs/" + job.id + "/cancel");
+  job.status = "succeeded";
+  job.result = { document_id: workId, version_id: version2 };
+  locateButton(context.root, "刷新").click();
+  await setImmediate();
+  assert.ok(context.root.find((e) => e.attributes.href === "#/read/" + workId));
+  await showSettings(context);
+  assert.match(context.root.textContent, /Codex/);
+  assert.match(context.root.textContent, /Mac 离线/);
+});
+
+test("changing the configured API model starts a fresh job after explicit submission", async (t) => {
+  const payload = { document_id: workId, revision_id: revision1, base_version_id: version1, model: "" };
+  const requests = [];
+  const job = { id: version1, kind: "translate", status: "failed", payload };
+  const context = translationJob(t, job, requests, { llm_configured: true, model: "current" });
+  await showJobs(context, job.id);
+  const dialog = await openPicker(context, "重试或切换方式");
+  selectMethod(dialog, "api");
+  assert.equal(requests.length, 0);
+  locateButton(dialog, "提交 API 翻译").click();
+  await setImmediate();
+  assert.deepEqual(requests, [["jobs", { method: "POST", body: { kind: "translate", payload: {
+    document_id: workId, revision_id: revision1, base_version_id: version1, executor: "api",
+  } } }]]);
+});
+
+test("switching a stale translation job directs the user to review the changed work", async (t) => {
+  const payload = { document_id: workId, revision_id: revision2, base_version_id: version1, segment_indices: [0] };
+  const requests = [];
+  const job = { id: version1, kind: "translate", status: "failed", payload };
+  const context = translationJob(t, job, requests);
+  await showJobs(context, job.id);
+  const dialog = await openPicker(context, "重试或切换方式");
+  assert.match(dialog.textContent, /已更新/);
+  assert.ok(dialog.find((e) => e.attributes.href === "#/library/" + workId));
+  assert.equal(dialog.querySelector("input"), undefined);
+  assert.equal(requests.length, 0);
+});
+
+test("paging an old translation cannot authorize replacement of a newer edit", async t => {
+  const posts=[];
+  const { context }=setup(t,async(path,options)=>{
+    if(path==="config")return {codex_paired:true,codex_online:true};
+    if(options){posts.push(options.body.payload);throw Error("版本冲突");}
+    const second=path.includes("/versions/");
+    const value=work();
+    value.segments_total=value.segment_count=61;
+    if(second){value.current_version_id=version2;value.segments[0].index=59;value.segments[1].index=60;}
+    return value;
+  });
+  jobEnvironment(t,context);
+  const storage=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:()=>"off"}});
+  t.after(()=>{if(storage)Object.defineProperty(globalThis,"localStorage",storage);else delete globalThis.localStorage;});
+  Object.assign(window,{addEventListener(){},matchMedia:()=>({matches:false})});
+  Object.assign(document,{addEventListener(){},querySelector(){}});
+  await showReader(context,workId);
+  locateButton(context.root,"下一页").click();
+  await setImmediate();
+  assert.match(context.root.textContent,/第 2 \/ 2 页/);
+  const dialog=await openPicker(context,"重新翻译");
+  selectMethod(dialog,"codex");
+  locateButton(dialog,"提交 Codex 翻译").click();
+  await setImmediate();
+  assert.equal(posts[0].base_version_id,version1);
 });
