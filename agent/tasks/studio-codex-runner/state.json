@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "studio-codex-runner",
+  "title": "Studio Codex Mac worker",
+  "status": "complete",
+  "branch": "feat/studio-codex-runner",
+  "objective": "将用户选择的 Codex 翻译任务经固定 SSH 协议交给本机已登录的 Codex 处理。",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio/deploy/codex_worker.py",
+      "apps/translation-studio/tests/test_codex_worker.py"
+    ],
+    "out": [
+      "服务器、安装和部署"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "docs/PROJECT_STATUS.md",
+      "purpose": "Current project phase and priorities",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "通过租约和源文对齐校验，保留中断批次",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "失去租约后停止翻译，拒绝错位和空译，重试只补缺失批次。"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make agent-validate",
+      "conda run -n llm python -m pytest tasks/translation/src -q"
+    ],
+    "last_results": [
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Agent task validation passed.",
+        "timestamp": "2026-12-12T06:33:03Z"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed, 2 deprecation warnings.",
+        "timestamp": "2026-12-12T06:33:03Z"
+      },
+      {
+        "command": "make studio-test STUDIO_PY=/Users/houxinli/.codex/worktrees/translation-studio/genai-playground/apps/translation-studio/.venv/bin/python",
+        "status": "passed",
+        "summary": "233 Python tests (including 18 worker tests), one deprecation warning. 26 web tests passed.",
+        "timestamp": "2026-12-12T06:33:03Z"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-20261212T063303Z-codex",
+    "timestamp": "2026-12-12T06:33:03Z",
+    "agent": "codex",
+    "observed_head": "9248780",
+    "summary": "完成 Mac 单次领取、定时续租与中断恢复，按段核对前缀后才提交。"
+  },
+  "next_task": null
+}
