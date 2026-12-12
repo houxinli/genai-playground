@@ -24,6 +24,7 @@ from .errors import ConflictError, NotFoundError, StudioError, ValidationError
 from .job_inputs import validate_payload
 from .jobs import JobQueue
 from .library import Library
+from .readings import ReadingService
 from .migration import LegacyImporter, parse_txt_source
 from .package_files import open_binary
 from .packaging import PackageService
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.require_access_token()
     library = Library(settings.data_dir)
+    readings = ReadingService()
     queue = JobQueue(settings.data_dir)
     legacy = LegacyImporter(library, settings.import_roots)
     packages = PackageService(library, settings.data_dir)
@@ -209,6 +211,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version_offset: Offset = 0,
     ) -> dict:
         return detail(document_id, None, offset, limit, qa_only, version_offset)
+
+    @router.get("/documents/{document_id}/readings")
+    def document_readings(document_id: str, revision_id: str, offset: Offset = 0,
+                          limit: Annotated[int, Query(ge=1, le=60)] = 60) -> dict:
+        return readings.page(library.get_revision(document_id, revision_id), offset, limit)
 
     @router.get("/documents/{document_id}/versions/{version_id}")
     def document_version(

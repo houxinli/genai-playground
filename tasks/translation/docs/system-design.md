@@ -1731,3 +1731,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 用户批准将管理与执行重新实现为独立应用；新契约见 [Translation Studio specs](../../../apps/translation-studio/docs/specs/00-architecture.md)。旧系统协议和数据仍保留，只通过只读迁移接入；本文继续描述旧实现，不作为新应用已完成功能清单。
 
 独立 Translation Studio 的完整库迁移采用单份 current baseline，所选来源声明保留，不搬旧历史链。契约见 [Spec10](../../../apps/translation-studio/docs/specs/10-corpus-provenance.md)。
+
+阅读层的行内中文提示与本地假名显示见 [Spec11](../../../apps/translation-studio/docs/specs/11-inline-readings.md)；注音仅为临时视图，不改变原文、译文或翻译溯源。

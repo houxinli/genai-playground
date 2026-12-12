@@ -249,6 +249,12 @@ class Library:
                 documents.append(self._with_current(summary, current))
         return sorted(documents, key=lambda document: (document["updated_at"], document["id"]), reverse=True)
 
+    def get_revision(self, document_id: str, revision_id: str) -> dict:
+        source = self._revision(self._directory(document_id, existing=True), revision_id)
+        if source["document_id"] != document_id or source["id"] != revision_id:
+            raise ValidationError("原文版本身份不符。")
+        return source
+
     def get_summary(self, document_id: str) -> dict:
         directory = self._directory(document_id)
         current = self._current(directory)
