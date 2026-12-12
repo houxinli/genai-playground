@@ -10,6 +10,7 @@ from pathlib import Path
 from .config import validate_disjoint_paths
 from .errors import ConflictError, NotFoundError, ValidationError
 from .qa import check_translation
+from .provenance import derive_provenance, provenance_summary, provenance_reference
 from .storage import atomic_write_json, canonical_json, digest_json, file_lock, read_json, require_id, utc_now
 from .storage import json_batch
 
@@ -95,6 +96,7 @@ def _version_core(
     *,
     manual_segment_index: int | None = None,
     legacy: dict | None = None,
+    provenance: dict | None = None,
 ) -> dict:
     if not isinstance(translations, list) or len(translations) != len(revision["segments"]):
         raise ValidationError("译文段数必须与原文一致。")
@@ -119,6 +121,8 @@ def _version_core(
         "glossary_snapshot": glossary_snapshot if glossary_snapshot is not None else [],
         "qa": qa,
     }
+    if provenance is not None:
+        data["provenance"] = provenance_reference(provenance, len(revision["segments"]))
     if manual_segment_index is not None:
         data.update(manual=True, manual_segment_index=manual_segment_index)
     if legacy is not None:
@@ -176,6 +180,13 @@ class Library:
             id=revision["document_id"], revision_id=revision["id"], segment_count=len(revision["segments"]),
             updated_at=utc_now(), legacy_source_provisional=legacy_source_provisional,
         )
+        metadata = revision.get("metadata", {})
+        name = metadata.get("creator_name")
+        if not name:
+            author = metadata.get("author") or metadata.get("creator")
+            name = author.get("name") if isinstance(author, dict) else author
+        if isinstance(name, str) and name.strip():
+            summary["creator_name"] = name
         batch.write(directory / "document.json", summary)
         return summary
 
@@ -203,11 +214,13 @@ class Library:
             return self._with_current(summary, self._current(directory))
 
 
-    def create_published(self, source: dict, translations: list[str], *, producer: dict) -> dict:
+    def create_published(self, source: dict, translations: list[str], *, producer: dict,
+                         provenance: dict | None = None) -> dict:
         """只创建完整新作品；最后发布目录入口，中断重试不会误跳过半成品。"""
         revision = _source_revision(source)
-        core = _version_core(revision, translations, producer, None, None)
-        core["translated_metadata"] = None
+        core = _version_core(revision, translations, producer, None, None, provenance=provenance)
+        values = (provenance or {}).get("legacy", {}).get("metadata_translations")
+        core["translated_metadata"] = {"version_id": provenance["legacy"]["version_id"], "values": values} if values else None
         directory = self._directory(revision["document_id"])
         with file_lock(directory / ".lock"), json_batch() as batch:
             try:
@@ -217,7 +230,7 @@ class Library:
             else:
                 return {"status": "existing", "document_id": existing["id"]}
             self._write_revision(directory, revision, batch)
-            version = self._write_version(directory, core, batch)
+            version = self._write_version(directory, core, batch, provenance_blob=provenance)
             self._select(directory, version, write=batch.write)
             self._set_revision(directory, revision, batch)
             return {"status": "created", "document_id": revision["document_id"], "version_id": version["id"]}
@@ -241,10 +254,17 @@ class Library:
         current = self._current(directory)
         return self._with_current(self._summary(directory), current)
 
-    def get_version(self, document_id: str, version_id: str) -> dict:
+    def get_version(self, document_id: str, version_id: str, *, with_provenance: bool = True) -> dict:
         directory = self._directory(document_id)
         try:
-            return read_json(directory / "versions" / f"{require_id(version_id)}.json")
+            version = read_json(directory / "versions" / f"{require_id(version_id)}.json")
+            reference = version.get("provenance")
+            if with_provenance and reference and reference.get("storage") == "sha256-json-v1":
+                value = read_json(directory / "provenance" / f"{require_id(reference['sha256'])}.json")
+                if digest_json(value) != reference["sha256"]:
+                    raise ValidationError("溯源文件内容与版本引用不符。")
+                version["provenance"] = value
+            return version
         except FileNotFoundError:
             raise NotFoundError("找不到译文版本。") from None
 
@@ -259,7 +279,7 @@ class Library:
                 return {"version_id": version["id"], "values": values} if values else None
             if not version["parent_version_id"]:
                 break
-            version = self.get_version(version["document_id"], version["parent_version_id"])
+            version = self.get_version(version["document_id"], version["parent_version_id"], with_provenance=False)
         return None
 
     def get_document(self, document_id: str, version_id: str | None = None) -> dict:
@@ -269,9 +289,9 @@ class Library:
         summary = self._with_current(self._summary(directory), current)
         selected = None
         if version_id is not None:
-            selected = self.get_version(document_id, version_id)
+            selected = self.get_version(document_id, version_id, with_provenance=False)
         elif current and not summary["stale"]:
-            selected = self.get_version(document_id, current["version_id"])
+            selected = self.get_version(document_id, current["version_id"], with_provenance=False)
         revision = self._revision(directory, selected["revision_id"] if selected else summary["revision_id"])
         segments = [
             {
@@ -284,6 +304,7 @@ class Library:
         versions = [
             {key: version[key] for key in ("id", "created_at", "producer", "revision_id")}
             | ({"manual": True} if version.get("manual") else {})
+            | {"provenance_summary": provenance_summary(version.get("provenance"))}
             for path in (directory / "versions").glob("*.json")
             if _ID.fullmatch(path.stem)
             for version in (read_json(path),)
@@ -308,7 +329,13 @@ class Library:
             raise ConflictError("当前译文版本已改变，请刷新作品。")
 
     @staticmethod
-    def _write_version(directory: Path, core: dict, batch, *, created_at: str | None = None) -> dict:
+    def _write_version(directory: Path, core: dict, batch, *, created_at: str | None = None,
+                       provenance_blob: dict | None = None) -> dict:
+        if provenance_blob is not None:
+            reference = core["provenance"]
+            if digest_json(provenance_blob) != reference["sha256"]:
+                raise ValidationError("溯源摘要与内容不符。")
+            batch.immutable(directory / "provenance" / (reference["sha256"] + ".json"), provenance_blob)
         version_id = digest_json(core)
         path = directory / "versions" / f"{version_id}.json"
         try:
@@ -317,18 +344,25 @@ class Library:
             stored = None
         version = {"id": version_id, **core, "created_at": created_at or (stored or {}).get("created_at") or utc_now()}
         batch.immutable(path, version)
-        return version
+        return {**version, "provenance": provenance_blob} if provenance_blob is not None else version
 
     def _publish(
         self, directory: Path, revision: dict, translations: list[str], expected_version_id: str | None,
         producer: str | dict, glossary_snapshot: list[dict] | None, *, manual_segment_index: int | None = None,
-        commit_guard=nullcontext,
+        commit_guard=nullcontext, provenance: dict | None = None,
     ) -> dict:
         core = _version_core(revision, translations, producer, glossary_snapshot, expected_version_id,
-                             manual_segment_index=manual_segment_index)
+                             manual_segment_index=manual_segment_index, provenance=provenance)
         core["translated_metadata"] = None
         if expected_version_id:
             previous = self.get_version(revision["document_id"], expected_version_id)
+            if manual_segment_index is not None:
+                provenance = derive_provenance(previous.get("provenance"), len(translations), [manual_segment_index], {
+                    "kind": "human", "executor": "manual-edit", "model": None, "completed_at": utc_now(),
+                    "parent_version_id": expected_version_id, "segment_index": manual_segment_index,
+                    "derived_from": (previous.get("provenance") or {}).get("segment_origins", [[] for _ in translations])[manual_segment_index],
+                })
+                core["provenance"] = provenance_reference(provenance, len(translations))
             if previous["revision_id"] == revision["id"]:
                 core["translated_metadata"] = self.translated_metadata(previous)
             repeated = {**core, "parent_version_id": previous["parent_version_id"]}
@@ -337,7 +371,7 @@ class Library:
             if digest_json(repeated) == expected_version_id:
                 return previous
         with json_batch(commit_guard) as batch:
-            version = self._write_version(directory, core, batch)
+            version = self._write_version(directory, core, batch, provenance_blob=provenance)
             self._select(directory, version, write=batch.write)
         return version
 
@@ -350,7 +384,7 @@ class Library:
         expected_version_id: str | None,
         producer: str | dict,
         glossary_snapshot: list[dict] | None = None,
-        commit_guard=nullcontext,
+        commit_guard=nullcontext, provenance: dict | None = None,
     ) -> dict:
         """Publish a complete version only if both source and current still match."""
         directory = self._directory(document_id, existing=True)
@@ -361,7 +395,7 @@ class Library:
             self._check_current(directory, expected_version_id)
             revision = self._revision(directory, revision_id)
             return self._publish(directory, revision, translations, expected_version_id, producer, glossary_snapshot,
-                                 commit_guard=commit_guard)
+                                 commit_guard=commit_guard, provenance=provenance)
 
     def edit(self, document_id: str, index: int, text: str, expected_version_id: str) -> dict:
         """Apply one edit through the same revision, CAS, and QA gates as publish."""

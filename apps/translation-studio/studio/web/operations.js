@@ -511,6 +511,9 @@ export async function showPackages(context) {
             h("a", { href: "#/library/" + work.id + "/versions/" + work.version_id },
               "作品 " + shortId(work.id) + " · 版本 " + shortId(work.version_id))))))),
       h("div", { class: "actions package-actions" },
+        ... (item.provenance_filename ? [button("下载溯源包", () => context.perform(async () => {
+          saveBlob(await context.api("packages/" + item.id + "/provenance", {binary: true}), item.id.slice(0,10) + ".provenance.zip");
+        }), "quiet-button")] : []),
         button("下载", (event) => context.perform(async () => {
           const control = event.currentTarget;
           control.disabled = true;

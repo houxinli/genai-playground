@@ -53,3 +53,10 @@ def stage_file(descriptor, name, content):
         stream.write(content)
         stream.flush()
         os.fsync(stream.fileno())
+
+@contextmanager
+def stage_stream(descriptor, name):
+    with os.fdopen(_open_file(descriptor, name, os.O_CREAT | os.O_EXCL | os.O_RDWR), "w+b") as stream:
+        yield stream
+        stream.flush()
+        os.fsync(stream.fileno())

@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 from .config import validate_disjoint_paths
 from .errors import ConflictError, NotFoundError, ValidationError
 from .job_inputs import validate_payload
-from .package_files import open_binary, stage_file, stage_package
+from .package_files import open_binary, stage_file, stage_package, stage_stream
 from .storage import canonical_json, file_lock, read_json, require_id, utc_now
 
 _CONTAINER = (
@@ -112,6 +112,41 @@ class PackageService:
             pass
         return path
 
+
+    def provenance_path(self, package_id):
+        manifest = self.get_package(package_id)
+        if manifest.get("provenance_filename") != "provenance.zip":
+            raise NotFoundError("旧产物未提供独立溯源包。")
+        path = self.root / require_id(package_id) / "provenance.zip"
+        with open_binary(path) as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != manifest["provenance_sha256"]:
+                raise ConflictError("溯源包校验失败。")
+        return path
+
+    def _write_provenance_archive(self, stage, manifest):
+        with stage_stream(stage, "provenance.zip") as stream:
+            with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
+                archive.writestr("manifest.json", canonical_json(manifest))
+                included = set()
+                for document in manifest["documents"]:
+                    reference = document.get("provenance")
+                    if not reference or reference.get("storage") != "sha256-json-v1":
+                        continue
+                    checksum = require_id(reference["sha256"])
+                    if checksum in included:
+                        continue
+                    path = self.library.data_dir / "library" / require_id(document["id"]) / "provenance" / (checksum + ".json")
+                    with open_binary(path) as source:
+                        raw = source.read()
+                    if not raw.endswith(b"\n") or hashlib.sha256(raw[:-1]).hexdigest() != checksum:
+                        raise ConflictError("来源证据与版本指纹不符。")
+                    archive.writestr("provenance-" + checksum + ".json", raw)
+                    included.add(checksum)
+            size = stream.tell()
+            stream.seek(0)
+            return {"provenance_filename": "provenance.zip", "provenance_size": size,
+                    "provenance_sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+
     def _existing(self, identity, request):
         try:
             m = self.get_package(identity)
@@ -139,7 +174,7 @@ class PackageService:
                 doc = self.library.get_document(did)
                 if doc["stale"] or not doc["version_id"] or any(not s["text"] for s in doc["segments"]):
                     raise ConflictError("打包需要每篇当前原文的完整译文。")
-                version = self.library.get_version(did, doc["version_id"])
+                version = self.library.get_version(did, doc["version_id"], with_provenance=False)
                 metadata = self.library.translated_metadata(version)
                 heading = (metadata["values"].get("metadata.title") if metadata else None) or doc["metadata"].get("title_zh") or doc["title"]
                 lines = []
@@ -149,7 +184,8 @@ class PackageService:
                     lines.append(segment["text"])
                 chapters.append((heading, lines))
                 snapshots.append(
-                    {"id": did, "revision_id": doc["revision_id"], "version_id": doc["version_id"]}
+                    {"id": did, "revision_id": doc["revision_id"], "version_id": doc["version_id"],
+                     "producer": version["producer"], "provenance": version.get("provenance")}
                 )
             now = utc_now()
             filename = _filename(title, variant, format)
@@ -172,6 +208,7 @@ class PackageService:
             }
             with stage_package(self.root, identity) as (stage, publish):
                 stage_file(stage, filename, content)
+                m.update(self._write_provenance_archive(stage, m))
                 stage_file(stage, "manifest.json", canonical_json(m))
                 os.fsync(stage)
                 with self.commit_guard():

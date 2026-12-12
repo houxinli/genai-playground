@@ -146,6 +146,21 @@ studio-test:
 	cd $(STUDIO_DIR) && $(STUDIO_PY) -m pytest -q
 	cd $(STUDIO_DIR) && npm test
 
+# 完整旧库单版导出；输出目录必须位于旧数据根之外。
+.PHONY: studio-corpus-export
+studio-corpus-export:
+	@test -n "$(SOURCE)" && test -n "$(OUT)" && test -n "$(REPORT)" || { echo "SOURCE= OUT= REPORT= required"; exit 2; }
+	cd $(STUDIO_DIR) && $(STUDIO_PY) -m studio.corpus --source "$(SOURCE)" --output "$(OUT)" --report "$(REPORT)"
+
+# 旁路导入预检与停写安装，仅操作工作台数据。
+.PHONY: studio-corpus-stage studio-corpus-install
+studio-corpus-stage:
+	@test -n "$(BUNDLE)" || { echo "BUNDLE= required"; exit 2; }
+	cd $(STUDIO_DIR) && $(STUDIO_PY) -m studio.corpus_install stage --bundle "$(BUNDLE)"
+studio-corpus-install:
+	@test -n "$(IMPORT_ID)" || { echo "IMPORT_ID= required"; exit 2; }
+	cd $(STUDIO_DIR) && $(STUDIO_PY) -m studio.corpus_install install --id "$(IMPORT_ID)" --writers-stopped
+
 # 翻译任务管理
 .PHONY: translate translate-bg translate-start translate-start-fg translate-start-bg translate-batch translate-batch-smart translate-batch-bg translate-stop translate-status translate-logs translate-logs-follow translate-attach monitor-translation
 

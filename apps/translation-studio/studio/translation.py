@@ -12,7 +12,8 @@ from .errors import ConflictError, ValidationError
 from .http_client import ConnectorError, client_scope, json_object, request
 from .job_inputs import validate_indices
 from .qa import check_translation
-from .storage import atomic_write_json, digest_json, file_lock, read_json, require_id, write_immutable
+from .provenance import derive_provenance
+from .storage import atomic_write_json, digest_json, file_lock, read_json, require_id, write_immutable, utc_now
 
 _UNSET = object()
 _SYSTEM = (
@@ -182,6 +183,8 @@ class TranslationService:
             "segment_indices": indices,
             "model": model,
             "endpoint_hash": digest_json(endpoint),
+            "pipeline_version": "studio-context-v1",
+            "prompt_sha256": digest_json({"system": _SYSTEM, "context_fields": ["title", "previous", "target", "next", "glossary"]}),
             "source_sha256": hashlib.sha256(doc["text"].encode()).hexdigest(),
         }
         if binding["revision_id"] != doc["revision_id"] or state is not None and state["binding"] != binding:
@@ -206,6 +209,7 @@ class TranslationService:
                 "run_id": secrets.token_hex(32),
                 "glossary": self.library.resolve_glossary(doc["creator_id"], doc["provider"]),
                 "completed": {},
+                "response_models": {},
                 "usage": {},
             }
             save(state)
@@ -247,6 +251,7 @@ class TranslationService:
                         value = _output(data, context["target"])
                         if value is not None:
                             state["completed"][str(i)] = value
+                            state["response_models"][str(i)] = data.get("model") if isinstance(data.get("model"), str) else None
                         save(state)
                         if value is not None:
                             break
@@ -255,6 +260,30 @@ class TranslationService:
                 translated[i] = state["completed"][str(i)]
                 progress(step, len(indices), "已保存段落译文。")
         active()
+        state.setdefault("completed_at", utc_now())
+        save(state)
+        previous = self.library.get_version(document_id, base_version_id) if base_version_id else None
+        provenance = previous.get("provenance") if previous and segment_indices is not None else None
+        if previous and segment_indices is None and previous["revision_id"] == binding["revision_id"] and previous.get("provenance"):
+            old_trace = previous["provenance"]
+            metadata_origins = old_trace.get("metadata_origins", {})
+            required = {key for refs in metadata_origins.values() for key in refs}
+            provenance = {"schema_version": 1, "origins": {key: old_trace["origins"][key] for key in required},
+                          "segment_origins": [[] for _ in segments], "metadata_origins": metadata_origins}
+        extra = {"origin": "studio-api", "pipeline_id": "studio-context", "pipeline_version": binding["pipeline_version"],
+                 "pipeline_status": "recorded", "prompt_sha256": binding["prompt_sha256"],
+                 "translation_completed_at": state["completed_at"], "quality_status": "unreviewed"}
+        grouped = {}
+        for index in indices:
+            grouped.setdefault(state["response_models"].get(str(index)), []).append(index)
+        for returned_model, selected_indices in grouped.items():
+            provenance = derive_provenance(provenance, len(segments), selected_indices, {
+                "kind": "api", "executor": "studio-api", "model": model, "response_model": returned_model,
+                "execution_id": state["run_id"], "completed_at": state["completed_at"],
+                "pipeline_version": binding["pipeline_version"], "prompt_sha256": binding["prompt_sha256"],
+                "endpoint_hash": binding["endpoint_hash"], "source_sha256": binding["source_sha256"],
+                "glossary_sha256": digest_json(state["glossary"]),
+            }, extra=extra)
         producer = {
             "executor": "api",
             "model": model,
@@ -271,5 +300,6 @@ class TranslationService:
             expected_version_id=base_version_id,
             producer=producer,
             glossary_snapshot=state["glossary"],
+            provenance=provenance,
             commit_guard=self.commit_guard,
         )

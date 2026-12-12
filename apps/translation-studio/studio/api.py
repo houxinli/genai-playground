@@ -55,7 +55,7 @@ def _config(settings: Settings) -> dict:
 class PackageDownload(StreamingResponse):
     def __init__(self, path: Path, manifest: dict):
         self.path = path
-        media_type = "application/epub+zip" if manifest["format"] == "epub" else "text/plain"
+        media_type = {"epub":"application/epub+zip", "zip":"application/zip"}.get(manifest["format"], "text/plain")
         super().__init__(iter(()), media_type=media_type, headers={
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(manifest["filename"], safe=""),
             "Content-Length": str(manifest["size"]),
@@ -152,7 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict:
         doc = library.get_document(document_id, version_id)
         doc.pop("text")
-        translated = library.translated_metadata(library.get_version(document_id, doc["version_id"])) if doc["version_id"] else None
+        translated = library.translated_metadata(library.get_version(document_id, doc["version_id"], with_provenance=False)) if doc["version_id"] else None
         doc["title_zh"] = ((translated or {}).get("values") or {}).get("metadata.title") or doc["metadata"].get("title_zh", "")
         matching = [segment for segment in doc["segments"] if segment["flags"]] if qa_only else doc["segments"]
         doc["segments_total"] = len(matching)
@@ -216,6 +216,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         qa_only: bool = False, version_offset: Offset = 0,
     ) -> dict:
         return detail(document_id, version_id, offset, limit, qa_only, version_offset)
+
+    @router.get("/documents/{document_id}/versions/{version_id}/provenance")
+    def version_provenance(document_id: str, version_id: str) -> dict:
+        version = library.get_version(document_id, version_id)
+        return {key: version.get(key) for key in ("id", "document_id", "revision_id", "parent_version_id", "created_at", "producer", "provenance", "manual", "manual_segment_index")}
 
     @router.patch("/documents/{document_id}/segments/{index}")
     def edit_segment(document_id: str, index: int, edit: SegmentEdit) -> dict:
@@ -311,7 +316,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/packages")
     def list_packages(offset: Offset = 0, limit: Limit = 50) -> dict:
-        return _page(packages.list_packages(), offset, limit)
+        page = _page(packages.list_packages(), offset, limit)
+        for item in page["items"]:
+            item["documents"] = [{k:v for k,v in doc.items() if k != "provenance"} for doc in item["documents"]]
+        return page
+
+    @router.get("/packages/{package_id}/manifest")
+    def package_manifest(package_id: str) -> dict:
+        return packages.get_package(package_id)
+
+    @router.get("/packages/{package_id}/provenance")
+    def package_provenance(package_id: str) -> StreamingResponse:
+        manifest = packages.get_package(package_id)
+        path = packages.provenance_path(package_id)
+        return PackageDownload(path, {"format": "zip", "filename": package_id + ".provenance.zip", "size": manifest["provenance_size"]})
 
     @router.get("/packages/{package_id}/download")
     def download_package(package_id: str) -> StreamingResponse:
