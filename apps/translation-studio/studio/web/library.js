@@ -1,5 +1,7 @@
 import { provenancePanel } from "./provenance-panel.js";
-import { allPages, parseJSON, readTextFile, saveJSON } from "./client.js";
+import { allPages } from "./client.js";
+import { exchangePanel } from "./agent-exchange.js";
+import { openTranslation } from "./translation-picker.js";
 import { documentStatus, documentStates, filterDocuments, formatDate, providers, statusLabel } from "./state.js";
 import {
   badge, button, cell, empty, feedback, field, h, input, linkButton, loading, pageTitle, pager, panel, select, submit,
@@ -17,14 +19,6 @@ export function workLink(work) {
 export function workBadge(work) {
   const status = documentStatus(work);
   return badge(statusLabel(status), status);
-}
-
-function enqueueTranslation(context, document, indices) {
-  const payload = {
-    document_id: document.id, base_version_id: document.current_version_id, revision_id: document.revision_id,
-  };
-  if (indices) payload.segment_indices = indices;
-  return context.api("jobs", { method: "POST", body: { kind: "translate", payload } });
 }
 
 function packageForm(context, selection, close) {
@@ -73,34 +67,12 @@ export async function showLibrary(context) {
   const tableRegion = h("div", { class: "work-table-region" });
   const count = h("p", { class: "quiet library-count", "aria-live": "polite" });
   const selectionCount = h("span", { class: "selection-count", "aria-live": "polite" });
-  let submittingBatch = false;
-  const translate = button("批量翻译", () => context.perform(async () => {
-    if (submittingBatch) return;
-    submittingBatch = true;
-    updateSelection();
-    let queued = 0;
-    const errors = [];
-    try {
-      for (const work of [...selection.values()]) {
-        try {
-          await enqueueTranslation(context, work);
-          selection.delete(work.id);
-          queued += 1;
-        } catch (error) {
-          if (!context.active()) return;
-          errors.push(error.message);
-        }
-      }
-    } finally {
-      submittingBatch = false;
-      if (context.active()) draw();
-    }
-    if (errors.length) {
-      context.notify("已加入 " + queued + " 个翻译任务，" + errors.length + " 篇未加入。" + errors[0], "error");
-    } else {
-      context.notify("已加入 " + queued + " 个翻译任务。");
-      context.navigate("jobs");
-    }
+  const translate = button("批量翻译", () => openTranslation(context, {
+    works: [...selection.values()],
+    onBatchComplete(queued) {
+      for (const work of queued) selection.delete(work.id);
+      draw();
+    },
   }));
   const pack = button("创建打包", () => {
     const dialog = packageForm(context, selection, () => dialog.close());
@@ -115,7 +87,7 @@ export async function showLibrary(context) {
 
   function updateSelection() {
     selectionCount.textContent = "已选择 " + selection.size + " 篇";
-    translate.disabled = submittingBatch || selection.size === 0;
+    translate.disabled = selection.size === 0;
     pack.disabled = selection.size === 0;
     clear.disabled = selection.size === 0;
   }
@@ -318,49 +290,14 @@ function segmentCard(context, doc, segment, historical, refresh, rerender, pendi
           context.drafts.begin(scope, segment.text, doc.current_version_id);
           rerender(segment.index, true);
         }, "quiet-button", { "aria-label": heading + "编辑译文" }),
-        canEdit && !draft && button("单段重译", () => context.perform(async () => {
-          const job = await enqueueTranslation(context, doc, [segment.index]);
-          context.notify(heading + "重译已加入队列。");
-          context.navigate("jobs/" + job.id);
-        }), "quiet-button", { "aria-label": heading + "单段重译" }))),
+        canEdit && !draft && button("单段重译", () =>
+          openTranslation(context, { works: [doc], indices: [segment.index] }),
+          "quiet-button", { "aria-label": heading + "单段重译" }))),
     h("div", { class: "segment-comparison" },
       h("div", { class: "compared-text source-text" }, h("h4", {}, "日文原文"),
         h("p", { lang: "ja" }, segment.source)), editor),
     segment.flags.length ? h("ul", { class: "qa-list", "aria-label": heading + "质量提示" },
       segment.flags.map((flag) => h("li", {}, badge(flag.severity === "error" ? "错误" : "QA 提示", "stale"), flag.message))) : null);
-}
-
-function exchangePanel(context, document, refresh) {
-  const route = "documents/" + document.id;
-  const download = () => context.perform(async () => {
-    const bundle = await context.api(route + "/bundle");
-    saveJSON(bundle, "bundle-" + shortId(bundle.bundle_id) + ".json");
-  });
-  const original = input({ type: "file", name: "original_bundle", accept: ".json,application/json", required: true });
-  const templateForm = submit(h("form", { class: "stack" },
-    field("已导出的任务包 JSON", original, "选择交给 Agent 的同一份任务包。")), "下载结果模板", async () => {
-    const bundle = parseJSON(await readTextFile(original.files[0], { forUpload: false }));
-    const isId = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-    if (bundle?.schema_version !== 1 || bundle.document_id !== document.id || !isId(bundle.bundle_id) ||
-      !isId(bundle.revision_id) || (bundle.base_version_id !== null && !isId(bundle.base_version_id)) ||
-      !Array.isArray(bundle.segments) || !bundle.segments.length) {
-      throw new Error("请选择为本作品导出的任务包 JSON。");
-    }
-    const { schema_version, bundle_id, document_id, revision_id, base_version_id } = bundle;
-    saveJSON({ schema_version, bundle_id, document_id, revision_id, base_version_id,
-      translations: bundle.segments.map(() => ""), producer: "external-agent" }, "result-" + shortId(bundle_id) + ".json");
-  });
-  const file = input({ type: "file", accept: ".json,application/json", required: true });
-  const form = submit(h("form", { class: "stack" }, field("Agent 结果 JSON", file)), "导入结果", async () => {
-    const result = parseJSON(await readTextFile(file.files[0]));
-    await context.api(route + "/result", { method: "POST", body: result });
-    context.notify("Agent 结果已发布。");
-    await refresh();
-  });
-  return panel("Agent 交换", h("div", { class: "stack" },
-    h("p", { class: "quiet" }, "将任务包交给外部 Agent，完成后导入同一 bundle_id 的完整译文。"),
-    h("div", { class: "actions" }, button("导出任务包", download)),
-    templateForm, form));
 }
 
 export async function showDocument(context, documentId, versionId) {
@@ -408,11 +345,7 @@ export async function showDocument(context, documentId, versionId) {
     history.tabIndex = -1;
     const actions = historical
       ? [linkButton("返回当前版本", "#/" + detailRoute(doc.id))]
-      : [button("全文翻译", () => context.perform(async () => {
-        const job = await enqueueTranslation(context, doc);
-        context.notify("全文翻译已加入队列。");
-        context.navigate("jobs/" + job.id);
-      }), "primary")];
+      : [button("全文翻译", () => openTranslation(context, { works: [doc] }), "primary")];
     if (historical && doc.version_id !== doc.current_version_id && doc.revision_id === doc.latest_revision_id) {
       actions.push(button("恢复为当前版本", () => context.perform(async () => {
         if (!window.confirm("将此译文版本设为当前版本？")) return;
@@ -451,7 +384,6 @@ export async function showDocument(context, documentId, versionId) {
         activeVersion && h("span", { class: "quiet" }, producerLabel(activeVersion) + " · " + formatDate(activeVersion.created_at))),
       ...[
         !historical && doc.stale && feedback("原文已更新。请在版本历史查看与旧原文配对的译文。", "warning"),
-        !historical && !context.config.llm_configured && feedback("API 模型未配置。可使用 Agent 任务包完成翻译。"),
         !historical && oldDrafts(context, doc, render, pendingSegments),
       ].filter(Boolean),
       ...[provenancePanel(context, doc)].filter(Boolean),

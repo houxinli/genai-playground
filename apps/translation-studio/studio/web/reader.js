@@ -1,7 +1,8 @@
 import { provenancePanel } from "./provenance-panel.js";
 import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-state.js";
 import { ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
-import { button, feedback, h, linkButton } from "./ui.js";
+import { openTranslation } from "./translation-picker.js";
+import { button, h, linkButton } from "./ui.js";
 
 const PREF="translation-studio.reader-language", RUBY_PREF="translation-studio.reader-readings";
 function preference(key,fallback){try{return localStorage.getItem(key)??fallback;}catch{return fallback;}}
@@ -61,7 +62,7 @@ export async function showReader(context, identity) {
   document.title=(mode==="ja"?doc.title:doc.title_zh||doc.title)+" · 阅读 · 翻译工作台";
   choices.forEach(([value],i)=>controls[i].setAttribute("aria-pressed",String(value===mode)));
   rubyToggle.hidden=mode==="zh";rubyToggle.setAttribute("aria-pressed",String(readingsOn));
-  instruction.textContent=mode==="ja"&&pin?"双击日文，在段下展开中文":mode==="both"?"日中对照":mode==="zh"?"中文阅读":"此版本暂无中文译文";
+  instruction.textContent=mode==="ja"&&pin?"双击日文，在段下展开中文":mode==="both"?"日中对照":mode==="zh"?"中文阅读":"日文原文";
   readingStatus.hidden=mode==="zh"||!readingsOn;
   readingStatus.textContent=pending?"读音加载中…":readingsMessage||"自动读音";
   const readings=new Map((pageReadings?.segments||[]).map(s=>[s.index,s.spans]));
@@ -144,7 +145,11 @@ export async function showReader(context, identity) {
  shell.append(...[h("header",{class:"reader-heading"},
   h("div",{class:"reader-back"},h("a",{href:"#/library"},"← 作品库"),linkButton("审校译文","#/library/"+identity)),
   heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段")),
-  toolbar,provenancePanel(context,doc),!pin&&feedback(doc.stale?"原文已经更新，当前页面不混用旧译文。":"此篇还没有已发布的中文译文。"),article,pagination].filter(Boolean));
+  toolbar,provenancePanel(context,doc),
+  !pin&&h("div",{class:"reader-translate"},
+   h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
+   button("翻译这篇",()=>openTranslation(context,{works:[doc]}),"primary")),
+  article,pagination].filter(Boolean));
  context.root.replaceChildren(shell);
  const sidebar=document.querySelector(".sidebar");
  const updateTop=()=>shell.style.setProperty("--reader-top",window.matchMedia("(max-width:730px)").matches?(sidebar?.getBoundingClientRect().height||0)+"px":"0px");
