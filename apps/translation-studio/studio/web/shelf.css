@@ -1,0 +1,81 @@
+.icon-study::before { inset: 2px 3px; border: 1.5px solid; border-radius: 2px; }
+.icon-study::after {
+  top: 2px; right: 6px; width: 4px; height: 9px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+}
+
+.shelf-resume {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 1rem 1.3rem;
+  border: 1px solid #d4e3d4;
+  border-radius: 13px;
+  color: var(--green-dark);
+  background: var(--green-bg);
+  text-decoration: none;
+}
+.shelf-resume:hover { border-color: #7a9f81; }
+.resume-label {
+  border-inline-start: .22rem solid var(--green);
+  padding-inline-start: .75rem;
+  font-size: .9rem;
+  font-weight: 650;
+}
+.resume-work strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 1.12rem;
+}
+.shelf-resume > :last-child { font-size: 1.4rem; }
+
+.shelf-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: .65rem;
+}
+.shelf-controls > input { grid-column: span 2; }
+.shelf-controls select { font-size: .94rem; }
+.shelf-controls .checkbox-label { min-height: 3rem; cursor: pointer; }
+.work-table-region { scroll-margin-top: 1rem; }
+.work-table-region[aria-busy="true"] { opacity: .7; }
+.shelf-progress { color: var(--green); font-size: .78rem; }
+.work-table .shelf-star {
+  padding: 0;
+  width: 2.6rem;
+  font-size: 1.28rem;
+  background: transparent;
+  vertical-align: middle;
+  color: var(--muted);
+}
+.work-table .shelf-star[aria-pressed="true"] { color: #986215; }
+.work-table .shelf-star:hover { background: var(--warm); }
+
+@media (max-width: 970px) {
+  .shelf-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+  .shelf-controls .field-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .shelf-controls input[type="search"], .shelf-controls select {
+    font-size: 16px;
+    padding: .5rem .55rem;
+  }
+  .library-toolbar { flex-wrap: wrap; }
+}
+@media (max-width: 730px) {
+  .work-table-region { scroll-margin-top: 7rem; }
+  .shelf-resume { gap: .4rem .75rem; padding: .8rem 1rem; grid-template-columns: minmax(0, 1fr) auto; }
+  .shelf-resume > :last-child { grid-column: 2; grid-row: 1 / 3; }
+  .resume-work strong { font-size: 1rem; }
+  .work-table .shelf-star { display: flex; }
+  .library-toolbar > .actions:has(.button.primary:disabled) { display: none; }
+}

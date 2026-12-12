@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  Drafts, documentStatus, filterDocuments, formatBytes, formatDate, statusLabel, errorMessage,
+  Drafts, documentStatus, readingProgress, formatBytes, formatDate, statusLabel, errorMessage,
 } from "../../studio/web/state.js";
 
 const works = [
@@ -10,11 +10,13 @@ const works = [
   { title: "雪の日", source_id: "800", creator_id: "Umi", provider: "local", current_version_id: null },
 ];
 
-test("work filters combine and search matches titles, creators and source IDs", () => {
-  assert.deepEqual(filterDocuments(works, { search: "  庭 HANA", provider: "pixiv", status: "translated" }), [works[0]]);
-  assert.deepEqual(filterDocuments(works, { search: "314", creator: "Hana", status: "stale" }), [works[1]]);
-  assert.deepEqual(filterDocuments(works, { provider: "fanbox", status: "untranslated" }), []);
+test("document and reading status distinguish changed sources and explicit completion", () => {
+  assert.equal(documentStatus(works[0]), "translated");
+  assert.equal(documentStatus(works[1]), "stale");
   assert.equal(documentStatus(works[2]), "untranslated");
+  assert.equal(readingProgress({ reading: { index: null } }), "未读");
+  assert.equal(readingProgress({ reading: { index: 0, fraction: 1 }, segment_count: 1 }), "第 1 段 · 99%");
+  assert.equal(readingProgress({ reading: { index: 0, finished: true } }), "已读完");
 });
 
 test("formats status, local date and file size with fallbacks", () => {

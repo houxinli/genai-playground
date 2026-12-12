@@ -1,5 +1,5 @@
 import { allPages, parseJSON, readTextFile, saveBlob, saveJSON } from "./client.js";
-import { workBadge, workLink } from "./library.js";
+import { resumeLink, workBadge, workLink } from "./library.js";
 import { macStatus, openTranslation } from "./translation-picker.js";
 import { formatBytes, formatDate, jobKinds, providers, statusLabel } from "./state.js";
 import { badge, button, empty, feedback, field, h, input, linkButton, loading, pageTitle, pager, panel, select, submit } from "./ui.js";
@@ -36,10 +36,12 @@ export async function showDashboard(context) {
   context.root.replaceChildren(
     pageTitle("总览", "查看作品状态、继续审校，或提交新的翻译任务。",
       [linkButton("打开作品库", "#/library"), linkButton("导入作品", "#/imports", "primary")]),
+    ...[resumeLink(data.continue_reading)].filter(Boolean),
     h("section", { class: "stats-grid", "aria-label": "作品状态统计" }, stats.map(([label, count, href, tone]) =>
       h("a", { class: "stat-card " + tone, href, onClick: () => {
         context.libraryState.filters = tone === "library" ? {} : { status: tone };
         context.libraryState.offset = 0;
+        context.saveShelf?.();
       } }, h("span", { class: "stat-label" }, label), h("strong", {}, String(count)),
       h("span", { class: "stat-arrow", "aria-hidden": "true" }, "↗")))),
     h("div", { class: "dashboard-grid" },
