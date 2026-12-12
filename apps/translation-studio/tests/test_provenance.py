@@ -43,8 +43,9 @@ def test_protected_provenance_and_package_manifest(tmp_path):
   assert d["selected_version"]["provenance_summary"]["unknown_model_segments"]==2
   assert "attestations" not in json.dumps(d)
   pkg=PackageService(lib,tmp_path).build([did],"zh","txt","Fixture")
-  assert pkg["documents"][0]["provenance"]==p
-  assert c.get(f"/api/v1/packages/{pkg['id']}/manifest",headers=headers).json()["documents"][0]["provenance"]==p
+  assert pkg["documents"][0]["provenance"]["sha256"]
+  assert c.get(f"/api/v1/packages/{pkg['id']}/manifest",headers=headers).json()["documents"][0]["provenance"]["sha256"]
+  assert c.get(f"/api/v1/packages/{pkg['id']}/provenance",headers=headers).content.startswith(b"PK")
   assert "attestations" not in c.get("/api/v1/packages",headers=headers).text
 
 def test_api_partial_keeps_previous_segment_provenance_and_records_pipeline(tmp_path):
@@ -84,3 +85,32 @@ def test_reading_does_not_load_provenance_evidence_blobs(tmp_path,monkeypatch):
   patch.setattr(module,"read_json",guarded)
   assert lib.get_document(result["document_id"])["segments"][0]["text"]=="一"
  assert lib.get_version(result["document_id"],result["version_id"])["provenance"]==p
+
+def test_full_translation_after_source_change_starts_fresh_lineage(tmp_path):
+ lib,did,service,args=setup(tmp_path,lambda r:response("译句"))
+ first=service.translate(did,**args)
+ from test_translation import SOURCE
+ lib.ingest(dict(SOURCE,text="新しい原文"))
+ args["checkpoint_path"]=tmp_path/"runs"/("c"*64)/"checkpoint.json"
+ second=service.translate(did,base_version_id=first["id"],**args)
+ assert len(second["provenance"]["segment_origins"])==1
+ assert not set(first["provenance"]["origins"])&set(second["provenance"]["origins"])
+
+def test_packaging_keeps_small_manifest_and_exports_evidence_separately(tmp_path):
+ import io,zipfile
+ lib,result,p=seed(tmp_path);pkg=PackageService(lib,tmp_path).build([result["document_id"]],"zh","txt","Fixture")
+ assert "origins" not in json.dumps(pkg)
+ with zipfile.ZipFile(PackageService(lib,tmp_path).provenance_path(pkg["id"])) as archive:
+  manifest=json.loads(archive.read("manifest.json"))
+  ref=manifest["documents"][0]["provenance"]
+  assert json.loads(archive.read("provenance-"+ref["sha256"]+".json"))==p
+
+
+def test_requested_and_returned_models_are_not_conflated(tmp_path):
+ def handler(request):
+  data=response("译句").json();data["model"]="returned-model";return httpx.Response(200,json=data)
+ lib,did,service,args=setup(tmp_path,handler)
+ value=service.translate(did,**args)
+ summary=provenance_summary(value["provenance"])
+ assert summary["requested_models"]==["test-model"]
+ assert summary["response_models"]==["returned-model"]

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import sys
 from uuid import uuid4
 from .config import Settings
@@ -16,11 +17,18 @@ from .legacy_workspace import _decode
 from .library import Library, _source_revision
 from .storage import atomic_write_json, digest_json, file_lock, read_json, utc_now
 
+def _safe_path(path: Path) -> None:
+    for current in (path, *path.absolute().parents):
+        if current.is_symlink():raise ValidationError("导入目录不允许符号链接。")
+
 def library_fingerprint(data_dir: Path) -> str:
     root=Path(data_dir)/"library";entries=[]
+    _safe_path(root)
     if root.exists():
         for path in sorted(root.rglob("*")):
             if path.is_symlink():raise ValidationError("作品库不允许符号链接。")
+            mode=path.lstat().st_mode
+            if not stat.S_ISDIR(mode) and not stat.S_ISREG(mode):raise ValidationError("库中只允许普通文件和目录。")
             if path.is_file() and path.suffix==".json":
                 with path.open("rb") as stream:checksum=hashlib.file_digest(stream,"sha256").hexdigest()
                 entries.append([path.relative_to(root).as_posix(),checksum])
@@ -28,7 +36,9 @@ def library_fingerprint(data_dir: Path) -> str:
 
 def _job(data_dir, identity):
     if not re.fullmatch("[0-9a-f]{32}",identity):raise ValidationError("导入ID无效。")
-    return Path(data_dir)/"corpus-imports"/identity
+    path=Path(data_dir)/"corpus-imports"/identity
+    _safe_path(path)
+    return path
 
 def _summary(library):
     docs=library.list_documents()
@@ -39,6 +49,11 @@ def stage_corpus(data_dir: Path, stream, *, progress=lambda count:None) -> dict:
     data_dir=Library(data_dir).data_dir
     identity=uuid4().hex;job=_job(data_dir,identity);next_root=job/"next";next_root.mkdir(parents=True)
     baseline=library_fingerprint(data_dir)
+    protected_versions=set()
+    for path in (data_dir/"packages").glob("*/manifest.json"):
+        protected_versions.update(d["version_id"] for d in read_json(path).get("documents",[]))
+    for path in (data_dir/"bundles").glob("*.json"):
+        protected_versions.add(read_json(path).get("base_version_id"))
     report={"schema_version":1,"id":identity,"state":"building","created_at":utc_now(),
             "base_fingerprint":baseline,"created":0,"enriched":0,"existing":0,"preserved":0,
             "source_documents":0,"preserved_documents":[]}
@@ -71,7 +86,10 @@ def stage_corpus(data_dir: Path, stream, *, progress=lambda count:None) -> dict:
                     report["existing"]+=1;progress(report["source_documents"]);continue
                 identical=([s["source"] for s in current["segments"]]==[s["source"] for s in revision["segments"]]
                            and translations==[s["text"] for s in current["segments"]])
-                bootstrap=old and not old.get("manual") and isinstance(producer,dict) and producer.get("name")=="paperbridge-snapshot"
+                bootstrap=(old and not old.get("manual") and isinstance(producer,dict) and producer.get("name")=="paperbridge-snapshot"
+                           and len(list((directory/"versions").glob("*.json")))==1
+                           and len(list((directory/"source").glob("*.json")))==1
+                           and old["id"] not in protected_versions)
                 if not (bootstrap and identical):
                     report["preserved"]+=1;report["preserved_documents"].append({"document_id":did,"reason":"existing_current_preserved"})
                     progress(report["source_documents"]);continue
@@ -102,7 +120,7 @@ def recover_corpus(data_dir: Path, identity: str) -> dict:
         report["state"]="installed"
     elif not live.exists() and previous.exists():
         os.replace(previous,live);_sync(data_dir);_sync(job);report["state"]="prepared"
-    elif live.exists() and library_fingerprint(data_dir)==report["base_fingerprint"]:
+    elif library_fingerprint(data_dir)==report["base_fingerprint"] and (live.exists() or (not previous.exists() and (job/"next/library").is_dir())):
         report["state"]="prepared"
     else:raise ConflictError("安装恢复状态不明确，已保留所有目录。")
     atomic_write_json(job/"report.json",report)
@@ -135,13 +153,16 @@ def install_corpus(data_dir: Path, identity: str, *, writers_stopped: bool=False
 def main(arguments=None):
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
     stage=sub.add_parser("stage");stage.add_argument("--bundle",type=Path,required=True)
-    for name in ("install","recover"):
+    for name in ("install","recover","inspect"):
         command=sub.add_parser(name);command.add_argument("--id",required=True);command.add_argument("--writers-stopped",action="store_true")
     args=parser.parse_args(arguments);data_dir=Settings.from_env().data_dir
     if args.command=="stage":
         opener=gzip.open if args.bundle.suffix==".gz" else open
         with opener(args.bundle,"rb") as stream:
             result=stage_corpus(data_dir,stream,progress=lambda n: print(f"Staged {n} works",file=sys.stderr,flush=True) if n%25==0 else None)
+    elif args.command=="inspect":
+        result=read_json(_job(data_dir,args.id)/"report.json")
+        if result["state"] not in {"prepared","installed","installing"}:raise ValidationError("导入任务尚未准备完成。")
     elif args.command=="install":result=install_corpus(data_dir,args.id,writers_stopped=args.writers_stopped)
     else:
         if not args.writers_stopped:raise ValidationError("请先停止工作台写者。")

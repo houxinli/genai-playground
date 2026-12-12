@@ -55,7 +55,7 @@ def _config(settings: Settings) -> dict:
 class PackageDownload(StreamingResponse):
     def __init__(self, path: Path, manifest: dict):
         self.path = path
-        media_type = "application/epub+zip" if manifest["format"] == "epub" else "text/plain"
+        media_type = {"epub":"application/epub+zip", "zip":"application/zip"}.get(manifest["format"], "text/plain")
         super().__init__(iter(()), media_type=media_type, headers={
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(manifest["filename"], safe=""),
             "Content-Length": str(manifest["size"]),
@@ -324,6 +324,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @router.get("/packages/{package_id}/manifest")
     def package_manifest(package_id: str) -> dict:
         return packages.get_package(package_id)
+
+    @router.get("/packages/{package_id}/provenance")
+    def package_provenance(package_id: str) -> StreamingResponse:
+        manifest = packages.get_package(package_id)
+        path = packages.provenance_path(package_id)
+        return PackageDownload(path, {"format": "zip", "filename": package_id + ".provenance.zip", "size": manifest["provenance_size"]})
 
     @router.get("/packages/{package_id}/download")
     def download_package(package_id: str) -> StreamingResponse:

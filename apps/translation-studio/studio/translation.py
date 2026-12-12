@@ -263,7 +263,13 @@ class TranslationService:
         state.setdefault("completed_at", utc_now())
         save(state)
         previous = self.library.get_version(document_id, base_version_id) if base_version_id else None
-        provenance = previous.get("provenance") if previous else None
+        provenance = previous.get("provenance") if previous and segment_indices is not None else None
+        if previous and segment_indices is None and previous["revision_id"] == binding["revision_id"] and previous.get("provenance"):
+            old_trace = previous["provenance"]
+            metadata_origins = old_trace.get("metadata_origins", {})
+            required = {key for refs in metadata_origins.values() for key in refs}
+            provenance = {"schema_version": 1, "origins": {key: old_trace["origins"][key] for key in required},
+                          "segment_origins": [[] for _ in segments], "metadata_origins": metadata_origins}
         extra = {"origin": "studio-api", "pipeline_id": "studio-context", "pipeline_version": binding["pipeline_version"],
                  "pipeline_status": "recorded", "prompt_sha256": binding["prompt_sha256"],
                  "translation_completed_at": state["completed_at"], "quality_status": "unreviewed"}

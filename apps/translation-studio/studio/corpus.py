@@ -7,20 +7,23 @@ import json
 import os
 from pathlib import Path
 import re
+from urllib.parse import urlsplit, parse_qsl
 from .errors import ValidationError
 from .legacy_workspace import _candidate, _decode, _evaluation, _revision_source, _version
-from .migration import parse_txt_source
+from .migration import parse_txt_source, _CREDENTIAL
 from .provenance import legacy_provenance
-from .storage import canonical_json, digest_json
+from .storage import canonical_json, digest_json, atomic_write_json
 
 def export_corpus(root: Path, output: Path) -> dict:
     root=Path(root).resolve();output=Path(output).resolve()
     if output.is_relative_to(root): raise ValidationError("导出文件不能写入旧库。")
     assets={};sources={};stores=defaultdict(list);published=defaultdict(set);author_names={}
     report={"schema_version":1,"documents":0,"translated":0,"source_only":0,"authors":[],
-            "resolved_conflicts":[],"unresolved_conflicts":[],"source_assets":[]}
+            "resolved_conflicts":[],"unresolved_conflicts":[],"unresolved_sources":[],"redacted_metadata":[],"source_assets":[]}
     def read(path):
         relative=path.relative_to(root)
+        if any(_CREDENTIAL.search(part) for part in relative.parts):
+            raise ValidationError("不读取凭据路径。")
         if any((root/Path(*relative.parts[:i])).is_symlink() for i in range(1,len(relative.parts)+1)): raise ValidationError("旧库不允许符号链接。")
         raw=path.read_bytes()
         if len(raw)>128*1024*1024: raise ValidationError("旧分片超过大小限制。")
@@ -45,6 +48,7 @@ def export_corpus(root: Path, output: Path) -> dict:
             if provider=="pixiv" and not creator.name.isdigit():continue
             if any(word in creator.name for word in ("_bilingual","_trial","_zh","_fixed")):continue
             for path in sorted(creator.glob("*.txt")):
+                if _CREDENTIAL.search(path.name):continue
                 source=parse_txt_source(read(path),path.name)
                 if source["provider"]!=provider or source["creator_id"]!=creator.name:continue
                 identity=(provider,creator.name,source["source_id"])
@@ -87,7 +91,9 @@ def export_corpus(root: Path, output: Path) -> dict:
         revisions=lines(path)
         if revisions:
             choices=[_revision_source(v,identity) for v in revisions]
-            if len({digest_json(v) for v in choices})>1:raise ValidationError("没有current且有多个原文版本，请明确原文。")
+            if len({digest_json(v) for v in choices})>1:
+                report["unresolved_sources"].append({"document_id":":".join(identity),"reason":"multiple_unpublished_sources"})
+                continue
             sources[identity]=choices[0]
     output.parent.mkdir(parents=True,exist_ok=True);temp=output.with_name(output.name+".partial")
     if temp.exists():raise ValidationError("导出临时文件已存在。")
@@ -130,10 +136,35 @@ def export_corpus(root: Path, output: Path) -> dict:
                             "source_assets":[{"path":p,"sha256":h} for p,h in assets.items() if any(p.startswith(str(v["store"].relative_to(root))+"/") and Path(p).stem==identity[2] for v in chosen_variants)]}
                     provenance=legacy_provenance(segment_map,list(attestations.values()),legacy=legacy)
                     source["metadata"]["title_zh"]=version["legacy"]["metadata_translations"].get("metadata.title","")
-                if source is None:raise ValidationError("作品缺少可用原文。")
+                if source is None:
+                    choices={digest_json(v["source"]):v["source"] for v in variants}
+                    if len(choices)==1:source=next(iter(choices.values()))
+                    else:
+                        report["unresolved_sources"].append({"document_id":":".join(identity),"reason":"conflicting_workspace_sources"})
+                        continue
                 source["metadata"]=dict(source.get("metadata",{}))
                 name=author_names.get(identity[:2])
                 if name:source["metadata"]["creator_name"]=name
+                def sanitize(value, location):
+                    if isinstance(value,dict):
+                        clean={}
+                        for key,item in value.items():
+                            sensitive_url = False
+                            if isinstance(item, str) and item.startswith(("https://", "http://")):
+                                parsed = urlsplit(item)
+                                sensitive_url = bool(parsed.username or parsed.password or any(_CREDENTIAL.search(k) or k.lower() == "authorization" for k, _ in parse_qsl(parsed.query)))
+                            if _CREDENTIAL.search(key) or key.lower() in {"authorization","auth","bearer"} or sensitive_url:
+                                report["redacted_metadata"].append({"document_id":":".join(identity),"field":location+"."+key})
+                            else:clean[key]=sanitize(item,location+"."+key)
+                        return clean
+                    if isinstance(value,list):return [sanitize(item,location+"[]") for item in value]
+                    return value
+                source["metadata"]=sanitize(source["metadata"],"metadata")
+                if provenance is not None:
+                    before_redaction = len(report["redacted_metadata"])
+                    provenance["legacy"] = sanitize(provenance["legacy"], "provenance.legacy")
+                    if len(report["redacted_metadata"]) > before_redaction:
+                        provenance["legacy"]["redacted_fields"] = [item["field"] for item in report["redacted_metadata"][before_redaction:]]
                 record={"schema_version":1,"kind":"document","source":source,"translations":translations,"provenance":provenance}
                 record["record_sha256"]=digest_json(record)
                 stream.write(canonical_json(record)+b"\n")
@@ -153,8 +184,13 @@ def main(arguments=None):
     parser.add_argument("--source",type=Path,required=True);parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--report",type=Path,required=True)
     args=parser.parse_args(arguments)
-    result=export_corpus(args.source,args.output)
-    args.report.write_bytes(canonical_json(result)+b"\n")
+    root=args.source.resolve();output=args.output.resolve();report=args.report.resolve()
+    if args.report.is_symlink() or report.is_relative_to(root) or output.is_relative_to(root) or report==output:
+        raise ValidationError("输出包和报告必须独立且位于旧库之外。")
+    if report.exists() and output.exists() and report.samefile(output):
+        raise ValidationError("报告不能覆盖导出包。")
+    result=export_corpus(root,output)
+    atomic_write_json(report,result)
     print(json.dumps({k:v for k,v in result.items() if k!="source_assets"},ensure_ascii=False))
     return 0
 

@@ -37,7 +37,8 @@ def legacy_provenance(segments: list[dict], attestations: list[dict], *, legacy:
         validate_attestation(record)
         identity=record["attestation_id"]
         semantics="source_publication" if record["producer"]["type"]=="legacy" else "declared_completion"
-        completed=record["created_at"] if semantics=="declared_completion" and not record["created_at"].startswith("1970-") else None
+        if record["created_at"].startswith("1970-"):semantics="unknown"
+        completed=record["created_at"] if semantics=="declared_completion" else None
         origins[identity]={**record,"completed_at":completed,"time_semantics":semantics}
         by_candidate.setdefault(record["candidate_id"],set()).add(identity)
     body=[s for s in segments if s["kind"]=="body"]
@@ -68,10 +69,12 @@ def provenance_summary(value: dict|None) -> dict:
         return copy.deepcopy(value["summary"])
     if not value:
         return {"available":False,"models":[],"executors":[],"unknown_model_segments":0,"ambiguous_segments":0,"manual_segments":0}
-    models=set();executors=set();unknown=ambiguous=manual=0
+    models=set();executors=set();requested_models=set();response_models=set();unknown=ambiguous=manual=0
     for refs in value["segment_origins"]:
         declarations=[value["origins"][k] for k in refs]
         producers=[d.get("producer",d) for d in declarations]
+        requested_models.update(d["model"] for d in declarations if d.get("kind")=="api" and d.get("model"))
+        response_models.update(d["response_model"] for d in declarations if d.get("kind")=="api" and d.get("response_model"))
         known={p.get("model") for p in producers if p.get("model")}
         models.update(known);executors.update(p.get("name") or p.get("executor") for p in producers if p.get("name") or p.get("executor"))
         is_manual=any(p.get("type",p.get("kind"))=="human" for p in producers)
@@ -80,6 +83,7 @@ def provenance_summary(value: dict|None) -> dict:
         signatures={(p.get("type",p.get("kind")),p.get("name",p.get("executor")),p.get("model")) for p in producers}
         ambiguous+=len(signatures)>1
     return {"available":True,"models":sorted(models),"executors":sorted(executors),
+            "requested_models":sorted(requested_models),"response_models":sorted(response_models),
             "unknown_model_segments":unknown,"ambiguous_segments":ambiguous,"manual_segments":manual,
             "segments":len(value["segment_origins"]),"origin":value.get("origin"),
             "legacy_version_created_at":value.get("legacy",{}).get("version_created_at"),"quality_status":value.get("quality_status","unreviewed"),

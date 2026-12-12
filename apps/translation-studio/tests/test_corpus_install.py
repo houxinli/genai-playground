@@ -59,3 +59,27 @@ def test_tampered_bundle_and_unquiesced_install_rejected(tmp_path):
  assert Library(tmp_path).list_documents()==[]
  report=stage_corpus(tmp_path,stream(record()))
  with pytest.raises(ValidationError):install_corpus(tmp_path,report["id"],writers_stopped=False)
+
+def test_restore_to_bootstrap_does_not_discard_manual_history(tmp_path):
+ lib=Library(tmp_path);r=record(translations=["下雨。"]);old=lib.create_published(r["source"],r["translations"],producer={"name":"paperbridge-snapshot"})
+ manual=lib.edit(old["document_id"],0,"手改。",old["version_id"])
+ lib.restore(old["document_id"],old["version_id"],manual["id"])
+ report=stage_corpus(tmp_path,stream(r))
+ assert report["preserved"]==1 and report["enriched"]==0
+ install_corpus(tmp_path,report["id"],writers_stopped=True)
+ assert lib.get_version(old["document_id"],manual["id"])["translations"]==["手改。"]
+
+def test_library_root_symlink_is_rejected_before_switch(tmp_path):
+ from studio.errors import ValidationError
+ r=record();report=stage_corpus(tmp_path,stream(r));job=tmp_path/"corpus-imports"/report["id"]
+ root=job/"next/library";saved=job/"saved";root.rename(saved);root.symlink_to(saved,target_is_directory=True)
+ before=library_fingerprint(tmp_path)
+ with pytest.raises(ValidationError):install_corpus(tmp_path,report["id"],writers_stopped=True)
+ assert library_fingerprint(tmp_path)==before
+
+def test_empty_initial_library_recovers_before_first_rename(tmp_path):
+ from studio.corpus_install import recover_corpus
+ from studio.storage import atomic_write_json,read_json
+ report=stage_corpus(tmp_path,stream(record()));p=tmp_path/"corpus-imports"/report["id"]/"report.json"
+ report["state"]="installing";atomic_write_json(p,report)
+ assert recover_corpus(tmp_path,report["id"])["state"]=="prepared"
