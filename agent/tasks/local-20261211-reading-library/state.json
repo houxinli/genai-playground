@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261211-reading-library",
+  "title": "书架加载、跨设备进度与精读",
+  "status": "complete",
+  "branch": "feat/studio-reading-library",
+  "objective": "加速作品库，记住作品和段内位置，支持日语精读和词句复习",
+  "github": {
+    "issue": null,
+    "pull_request": 201
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261211-reading-library",
+      "paperbridge integration worktree"
+    ],
+    "out": [
+      "broker actions",
+      "original data mutation"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/13-bookshelf.md",
+      "purpose": "书架、进度和学习本功能契约",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "读者功能实现与验证",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "浏览器恢复进度，笔记与自测可用"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "发布与性能验收",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "HTTPS 对比与数据保护"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "268 Python and 53 Node tests passed after startup optimization.",
+        "timestamp": "2026-12-12T07:13:40.897556+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-12T07:13:40.897556+00:00"
+      },
+      {
+        "command": "Browser with synthetic texts",
+        "status": "passed",
+        "summary": "390px bookmark, vocabulary, quiz, return and refresh; single-page shelf",
+        "timestamp": "2026-12-12T07:13:40.897556+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation checked before commit",
+        "timestamp": "2026-12-12T07:13:40.897556+00:00"
+      },
+      {
+        "command": "Production HTTPS and isolated Linux restart checks",
+        "status": "passed",
+        "summary": "576 works, 555 translations, 12 authors. First 0.991 s, settled 0.083 / 0.108 / 0.131 s. 15,653 bytes. Private 401/403/200. Paragraph 82 and note restored.",
+        "timestamp": "2026-12-12T07:29:56.850643+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-shelf-release",
+    "agent": "codex",
+    "timestamp": "2026-12-12T07:29:56.850643+00:00",
+    "observed_head": "89c20ca06930efdc729eae7b4fb305b20154ac92",
+    "summary": "Deployed df4d6da with source 89c20ca and verified private reading flows."
+  },
+  "next_task": null
+}

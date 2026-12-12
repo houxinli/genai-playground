@@ -1,4 +1,5 @@
 """本地假名注音；严格保留原文表面形式，失败时不影响阅读。"""
+from contextlib import contextmanager
 from functools import lru_cache
 import re
 from threading import RLock
@@ -32,10 +33,10 @@ def _convert(text, tokenize):
     if "".join(value for value,_ in spans)!=text:raise ValueError("Invalid reading alignment")
     return tuple(spans)
 
-@lru_cache(maxsize=128)
-def _cached_spans(text):
+@contextmanager
+def locked_tokenizer():
+    """Share the non-reentrant Sudachi instance across readings and word lookup."""
     global _DICTIONARY,_TOKENIZER,_UNAVAILABLE_UNTIL
-    if not _HAN.search(text):return ((text,None),) if text else ()
     with _LOCK:
         if _TOKENIZER is None:
             if monotonic() < _UNAVAILABLE_UNTIL:raise RuntimeError("Reading dictionary unavailable")
@@ -47,7 +48,13 @@ def _cached_spans(text):
                 _DICTIONARY=None
                 _UNAVAILABLE_UNTIL=monotonic()+30
                 raise
-        return _convert(text,_TOKENIZER.tokenize)
+        yield _TOKENIZER
+
+@lru_cache(maxsize=128)
+def _cached_spans(text):
+    if not _HAN.search(text):return ((text,None),) if text else ()
+    with locked_tokenizer() as tokenizer:
+        return _convert(text,tokenizer.tokenize)
 
 def reading_spans(text: str, *, tokenize=None) -> list[dict] | None:
     if len(text.encode("utf-8"))>MAX_SEGMENT_BYTES:return None

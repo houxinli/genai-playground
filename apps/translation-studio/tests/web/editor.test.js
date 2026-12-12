@@ -4,7 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import { showReader } from "../../studio/web/reader.js";
 import { showDocument, showLibrary } from "../../studio/web/library.js";
-import { showGlossary, showJobs, showImports, showSettings } from "../../studio/web/operations.js";
+import { showDashboard, showGlossary, showJobs, showImports, showSettings } from "../../studio/web/operations.js";
 import { Drafts } from "../../studio/web/state.js";
 
 class Element extends EventTarget {
@@ -507,7 +507,7 @@ test("batch applies one choice, retaining only rejected works in the selection",
   const requests = [];
   const { context } = setup(t, async (path, options) => {
     if (path === "config") return { codex_paired: true, codex_online: true };
-    if (!options) return { total: works.length, items: works };
+    if (!options) return shelfPage(works);
     requests.push(options.body.payload);
     if (requests.length === 2) throw new Error("版本冲突");
     return { id: workId };
@@ -654,4 +654,91 @@ test("paging an old translation cannot authorize replacement of a newer edit", a
   locateButton(dialog,"提交 Codex 翻译").click();
   await setImmediate();
   assert.equal(posts[0].base_version_id,version1);
+});
+
+function shelfPage(items, offset = 0, total = items.length, resume = []) {
+  return {
+    items, offset, limit: 20, total, total_documents: total, continue_reading: resume,
+    creators: [{ id: "test", name: "作者甲" }, { id: "22", name: "作者乙" }],
+  };
+}
+
+test("the shelf requests a single page, restores filters and keeps selections across pages", async (t) => {
+  const paths = [];
+  const first = Array.from({ length: 20 }, (_, i) => ({
+    ...work(), title: "作品" + i, id: i.toString(16).padStart(64, "0"),
+  }));
+  const { context } = setup(t, async path => {
+    paths.push(path);
+    assert.ok(path.startsWith("shelf?"));
+    const params = new URLSearchParams(path.split("?")[1]);
+    assert.equal(params.get("limit"), "20");
+    assert.equal(params.get("search"), "雨 & 雪");
+    return params.get("offset") === "0" ? shelfPage(first, 0, 21) : shelfPage([work()], 20, 21);
+  });
+  context.selection = new Map();
+  context.libraryState = { filters: { search: "雨 & 雪" }, offset: 0 };
+  await showLibrary(context);
+  assert.equal(paths.length, 1);
+  assert.match(context.root.textContent, /作者乙/);
+  function choose(name) {
+    const checkbox = context.root.find(e => e.attributes["aria-label"] === "选择 " + name);
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change"));
+  }
+  choose("作品0");
+  locateButton(context.root, "下一页").click();
+  await setImmediate();
+  choose("合成作品");
+  await showLibrary(context);
+  assert.equal(paths.length, 3);
+  assert.equal(context.libraryState.offset, 20);
+  assert.deepEqual([...context.selection.keys()], [first[0].id, workId]);
+  assert.match(context.root.textContent, /已选择 2 篇/);
+  assert.equal(context.root.find(e => e.attributes.type === "search").value, "雨 & 雪");
+});
+
+test("shelf ignores late filter responses and updates server favorites", async (t) => {
+  const writes = [];
+  let finishSlow;
+  const { context } = setup(t, async (path, options) => {
+    if (options) {
+      writes.push([path, options]);
+      return { favorite: true };
+    }
+    const params = new URLSearchParams(path.split("?")[1]);
+    if (params.get("reading") === "unread") return new Promise(resolve => { finishSlow = resolve; });
+    return shelfPage([{ ...work(), reading: { index: 0, fraction: .5, favorite: !!writes.length } }]);
+  });
+  context.selection = new Map();
+  context.libraryState = { filters: {}, offset: 0 };
+  await showLibrary(context);
+  const select = context.root.find(e => e.attributes.name === "reading");
+  for (const value of ["unread", "reading"]) {
+    select.value = value;
+    select.dispatchEvent(new Event("change"));
+  }
+  await setImmediate();
+  finishSlow(shelfPage([]));
+  await setImmediate();
+  assert.match(context.root.textContent, /25%/);
+  context.root.find(e => e.attributes["aria-label"] === "收藏 合成作品").click();
+  await setImmediate();
+  assert.deepEqual(writes, [["documents/" + workId + "/favorite", { method: "PUT", body: { favorite: true } }]]);
+  assert.ok(context.root.find(e => e.attributes["aria-label"] === "取消收藏 合成作品"));
+});
+
+test("dashboard and shelf resume the last unfinished work even outside the page", async (t) => {
+  const resume = [{ ...work(), reading: { index: 1, fraction: 0, updated_at: "2026-12-01T00:00:00Z" } }];
+  const { context } = setup(t, async path => path === "dashboard"
+    ? { documents: 1, translated: 1, document_states: {}, recent_documents: [], recent_jobs: [], continue_reading: resume }
+    : shelfPage([], 0, 0, resume));
+  context.selection = new Map();
+  context.libraryState = { filters: {}, offset: 0 };
+  for (const open of [showDashboard, showLibrary]) {
+    await open(context);
+    const resumeLink = context.root.find(e => e.attributes.href === "#/read/" + workId);
+    assert.match(resumeLink.textContent, /继续阅读/);
+    assert.match(resumeLink.textContent, /第 2 段/);
+  }
 });

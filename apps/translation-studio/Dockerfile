@@ -8,8 +8,9 @@ RUN groupadd --gid "${STUDIO_UID}" studio && useradd --uid "${STUDIO_UID}" --gid
 
 WORKDIR /app
 COPY pyproject.toml requirements.txt ./
+RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY studio ./studio
-RUN python -m pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir --no-deps .
 
 USER ${STUDIO_UID}:${STUDIO_UID}
 EXPOSE 8765

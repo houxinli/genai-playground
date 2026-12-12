@@ -28,15 +28,12 @@ export function documentStatus(work) {
   return work.current_version_id ? "translated" : "untranslated";
 }
 
-export function filterDocuments(works, { search = "", creator = "", provider = "", status = "" } = {}) {
-  const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return works.filter((work) => {
-    if (creator && creator !== work.creator_id) return false;
-    if (provider && provider !== work.provider) return false;
-    if (status && status !== documentStatus(work)) return false;
-    const haystack = [work.title, work.creator_id, work.source_id, work.provider].join(" ").toLowerCase();
-    return tokens.every((token) => haystack.includes(token));
-  });
+export function readingProgress(work) {
+  const { index, fraction = 0, finished } = work.reading || {};
+  if (finished) return "已读完";
+  if (index == null) return "未读";
+  const percent = Math.min(99, Math.floor(100 * (index + fraction) / work.segment_count));
+  return "第 " + (index + 1) + " 段 · " + percent + "%";
 }
 
 export function statusLabel(status) {

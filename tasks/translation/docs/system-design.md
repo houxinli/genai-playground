@@ -1733,3 +1733,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 独立 Translation Studio 的完整库迁移采用单份 current baseline，所选来源声明保留，不搬旧历史链。契约见 [Spec10](../../../apps/translation-studio/docs/specs/10-corpus-provenance.md)。
 
 阅读层的行内中文提示与本地假名显示见 [Spec11](../../../apps/translation-studio/docs/specs/11-inline-readings.md)；注音仅为临时视图，不改变原文、译文或翻译溯源。
+
+[书架与学习本](../../../apps/translation-studio/docs/specs/13-bookshelf.md) 将阅读进度和学习卡单独存放，不改作品版本及生成溯源。
