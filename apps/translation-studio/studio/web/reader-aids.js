@@ -30,3 +30,11 @@ export class ReadingPages {
   return data;
  }
 }
+
+export function readingMessage(data) {
+ if(!data)return "自动读音";
+ if(data.title.spans===null && data.segments.every(s=>s.spans===null))return "读音暂不可用，原文可继续阅读";
+ return data.segments.some(s=>s.spans===null)||data.title.spans===null ? "部分段落未注音；原文保持不变" : "自动读音";
+}
+export const headingIsJapanese=(mode,doc)=>mode==="ja"||!(doc.title_zh||doc.metadata?.title_zh);
+export const mouseDoubleClick=event=>event.pointerType!=="touch"&&!event.sourceCapabilities?.firesTouchEvents;

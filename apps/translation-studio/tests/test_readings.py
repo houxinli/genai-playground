@@ -54,3 +54,32 @@ def test_concurrent_readings_do_not_mix_sources():
  texts=["東京で学ぶ。","京都の雨。"]*6
  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool: results=list(pool.map(reading_spans,texts))
  assert ["".join(s["text"] for s in spans) for spans in results]==texts
+
+
+@pytest.mark.parametrize("text,expected",[("神","かみ"),("塚","つか")])
+def test_compatibility_kanji_keep_glyph_and_receive_reading(text,expected):
+ assert reading_spans(text)==[{"text":text,"reading":expected}]
+
+def test_bad_alignment_only_skips_affected_paragraph():
+ data=ReadingService().page({"id":"r","title":"雨㍻","segments":[{"index":0,"source":"雨㍻"},{"index":1,"source":"京都です。"}]},0,60)
+ assert data["segments"][0]["spans"] is None
+ assert any(s["reading"]=="きょうと" for s in data["segments"][1]["spans"])
+
+def test_page_budget_bounds_total_analysis():
+ seen=[]
+ service=ReadingService(analyze=lambda text:(seen.append(text) or [{"text":text,"reading":None}]))
+ data=service.page({"id":"r","title":"題名","segments":[{"index":i,"source":"漢"*1000} for i in range(60)]},0,60)
+ assert sum(map(len,seen))<=20000 and any(s["status"]=="page_limit" for s in data["segments"])
+
+
+def test_dictionary_initialization_failure_has_bounded_retry(monkeypatch):
+ import sudachipy
+ import studio.readings as module
+ calls=[]
+ def unavailable(**kwargs):calls.append(1);raise RuntimeError("unavailable")
+ monkeypatch.setattr(sudachipy,"Dictionary",unavailable)
+ monkeypatch.setattr(module,"_TOKENIZER",None);monkeypatch.setattr(module,"_DICTIONARY",None);monkeypatch.setattr(module,"_UNAVAILABLE_UNTIL",0)
+ module._cached_spans.cache_clear()
+ data=ReadingService().page({"id":"r","title":"漢字","segments":[{"index":0,"source":"東京"},{"index":1,"source":"京都"}]},0,60)
+ assert len(calls)==1 and all(s["spans"] is None for s in data["segments"])
+ module._cached_spans.cache_clear()

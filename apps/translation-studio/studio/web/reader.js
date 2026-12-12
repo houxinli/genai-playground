@@ -1,6 +1,6 @@
 import { provenancePanel } from "./provenance-panel.js";
 import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-state.js";
-import { ReadingPages, renderJapanese } from "./reader-aids.js";
+import { ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
 import { button, feedback, h, linkButton } from "./ui.js";
 
 const PREF="translation-studio.reader-language", RUBY_PREF="translation-studio.reader-readings";
@@ -53,9 +53,11 @@ export async function showReader(context, identity) {
   preservePosition(()=>{taps.cancel();setOpen(null);mode=readingMode(value,translated());remember(PREF,mode);applyMode();loadReadings();});
  }
  function applyMode(){
-  if(mode==="ja")renderJapanese(heading,doc.title,pageReadings?.title.spans,readingsOn);
+  const japaneseTitle=headingIsJapanese(mode,doc);
+  heading.setAttribute("lang",japaneseTitle?"ja":"zh-Hans");
+  if(japaneseTitle)renderJapanese(heading,doc.title,pageReadings?.title.spans,readingsOn&&mode!=="zh");
   else heading.textContent=doc.title_zh||doc.metadata?.title_zh||doc.title;
-  heading.classList.toggle("has-readings",readingsOn&&mode==="ja"&&Boolean(pageReadings?.title.spans));
+  heading.classList.toggle("has-readings",readingsOn&&mode!=="zh"&&japaneseTitle&&Boolean(pageReadings?.title.spans));
   document.title=(mode==="ja"?doc.title:doc.title_zh||doc.title)+" · 阅读 · 翻译工作台";
   choices.forEach(([value],i)=>controls[i].setAttribute("aria-pressed",String(value===mode)));
   rubyToggle.hidden=mode==="zh";rubyToggle.setAttribute("aria-pressed",String(readingsOn));
@@ -73,7 +75,7 @@ export async function showReader(context, identity) {
  async function loadReadings(){
   if(!readingsOn||mode==="zh")return;
   const cached=pages.get(page);
-  if(cached){pageReadings=cached;applyMode();return;}
+  if(cached){pageReadings=cached;readingsMessage=readingMessage(cached);applyMode();return;}
   if(pending?.page===page)return;
   const target=page,win=readerWindow(doc.segments_total,page),ticket=pages.begin(page);
   const expected={title:doc.title,offset:win.start,limit:Math.max(1,win.end-win.start),
@@ -86,7 +88,7 @@ export async function showReader(context, identity) {
    const accepted=pages.accept(ticket,target,response,expected);
    if(!accepted)throw new Error("Reading alignment mismatch");
    pageReadings=accepted;
-   readingsMessage=response.segments.some(s=>s.spans===null)?"部分段落未注音；原文保持不变":"自动读音";
+   readingsMessage=readingMessage(response);
   }catch(error){
    if(context.active()&&pending?.ticket===ticket&&error.name!=="AbortError")readingsMessage="读音暂不可用，原文可继续阅读";
   }finally{
@@ -108,7 +110,7 @@ export async function showReader(context, identity) {
    const element=h("section",{class:"reader-paragraph","data-index":s.index},ja,zh,reveal,note);
    views.set(s.index,{element,ja,zh,trigger:reveal,note,source:s.source});
    reveal.addEventListener("click",()=>{taps.cancel();preservePosition(()=>setOpen(opened===s.index?null:s.index),element);});
-   ja.addEventListener("dblclick",()=>openNote(s.index));
+   ja.addEventListener("dblclick",event=>{if(mouseDoubleClick(event))openNote(s.index);});
    ja.addEventListener("pointerdown",e=>taps.start(e,s.index),{passive:true});
    ja.addEventListener("pointermove",e=>taps.move(e),{passive:true});
    ja.addEventListener("pointercancel",()=>taps.cancel(),{passive:true});

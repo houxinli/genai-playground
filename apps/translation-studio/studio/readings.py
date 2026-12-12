@@ -2,14 +2,16 @@
 from functools import lru_cache
 import re
 from threading import RLock
+from time import monotonic
 
 MAX_SEGMENT_BYTES = 8192
 MAX_PAGE_CHARACTERS = 20_000
-_HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003134f々〆]")
+_HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003134f々〆]")
 _KANA = re.compile(r"[ぁ-ゖーゝゞ]+")
 _LOCK = RLock()
 _DICTIONARY = None
 _TOKENIZER = None
+_UNAVAILABLE_UNTIL = 0
 
 def _hiragana(value):
     return "".join(chr(ord(c)-0x60) if 0x30A1<=ord(c)<=0x30F6 or c in "ヽヾ" else c for c in value)
@@ -32,13 +34,19 @@ def _convert(text, tokenize):
 
 @lru_cache(maxsize=128)
 def _cached_spans(text):
-    global _DICTIONARY,_TOKENIZER
+    global _DICTIONARY,_TOKENIZER,_UNAVAILABLE_UNTIL
     if not _HAN.search(text):return ((text,None),) if text else ()
     with _LOCK:
         if _TOKENIZER is None:
-            from sudachipy import Dictionary, SplitMode
-            _DICTIONARY=Dictionary(dict="core")
-            _TOKENIZER=_DICTIONARY.create(SplitMode.C)
+            if monotonic() < _UNAVAILABLE_UNTIL:raise RuntimeError("Reading dictionary unavailable")
+            try:
+                from sudachipy import Dictionary, SplitMode
+                _DICTIONARY=Dictionary(dict="core")
+                _TOKENIZER=_DICTIONARY.create(SplitMode.C)
+            except Exception:
+                _DICTIONARY=None
+                _UNAVAILABLE_UNTIL=monotonic()+30
+                raise
         return _convert(text,_TOKENIZER.tokenize)
 
 def reading_spans(text: str, *, tokenize=None) -> list[dict] | None:
@@ -54,16 +62,14 @@ class ReadingService:
         self.analyze=analyze
 
     def page(self, source: dict, offset: int, limit: int) -> dict:
-        budget=MAX_PAGE_CHARACTERS;failed=False
+        budget=MAX_PAGE_CHARACTERS
         def annotate(text):
-            nonlocal budget,failed
+            nonlocal budget
             if len(text.encode("utf-8"))>MAX_SEGMENT_BYTES:return {"spans":None,"status":"too_long"}
             if len(text)>budget:return {"spans":None,"status":"page_limit"}
-            if failed:return {"spans":None,"status":"unavailable"}
             budget-=len(text)
             try:spans=self.analyze(text)
             except Exception:spans=None
-            if spans is None:failed=True
             return {"spans":spans,"status":"ready" if spans is not None else "unavailable"}
         title=annotate(source["title"])
         segments=[{"index":s["index"],**annotate(s["source"])} for s in source["segments"][offset:offset+limit]]

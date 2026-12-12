@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {validSpans, ReadingPages, renderJapanese} from "../../studio/web/reader-aids.js";
+import {validSpans, ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick} from "../../studio/web/reader-aids.js";
 const spans=[{text:"😀 ",reading:null},{text:"東京",reading:"とうきょう"},{text:"。",reading:null}];
 test("reading spans preserve Unicode and cannot inject markup or wrong text",()=>{
  assert.equal(validSpans(spans,"😀 東京。"),true);
@@ -35,4 +35,13 @@ test("ruby toggling preserves base text, punctuation and whitespace",t=>{
  assert.equal(base(p),"😀 東京。");assert.ok(p.children.some(n=>n?.tag==="ruby"));
  renderJapanese(p,"😀 東京。",spans,false);
  assert.equal(base(p),"😀 東京。");assert.equal(p.children.length,1);
+});
+
+test("cached partial readings and Japanese fallback titles retain their meaning",()=>{
+ assert.match(readingMessage({title:{spans:[]},segments:[{spans:null}]}),/部分/);
+ assert.equal(headingIsJapanese("both",{title:"東京"}),true);
+ assert.equal(headingIsJapanese("both",{title:"東京",title_zh:"东京"}),false);
+ assert.equal(mouseDoubleClick({pointerType:"touch"}),false);
+ assert.equal(mouseDoubleClick({sourceCapabilities:{firesTouchEvents:true}}),false);
+ assert.equal(mouseDoubleClick({pointerType:"mouse"}),true);
 });
