@@ -627,3 +627,31 @@ test("switching a stale translation job directs the user to review the changed w
   assert.equal(dialog.querySelector("input"), undefined);
   assert.equal(requests.length, 0);
 });
+
+test("paging an old translation cannot authorize replacement of a newer edit", async t => {
+  const posts=[];
+  const { context }=setup(t,async(path,options)=>{
+    if(path==="config")return {codex_paired:true,codex_online:true};
+    if(options){posts.push(options.body.payload);throw Error("版本冲突");}
+    const second=path.includes("/versions/");
+    const value=work();
+    value.segments_total=value.segment_count=61;
+    if(second){value.current_version_id=version2;value.segments[0].index=59;value.segments[1].index=60;}
+    return value;
+  });
+  jobEnvironment(t,context);
+  const storage=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:()=>"off"}});
+  t.after(()=>{if(storage)Object.defineProperty(globalThis,"localStorage",storage);else delete globalThis.localStorage;});
+  Object.assign(window,{addEventListener(){},matchMedia:()=>({matches:false})});
+  Object.assign(document,{addEventListener(){},querySelector(){}});
+  await showReader(context,workId);
+  locateButton(context.root,"下一页").click();
+  await setImmediate();
+  assert.match(context.root.textContent,/第 2 \/ 2 页/);
+  const dialog=await openPicker(context,"重新翻译");
+  selectMethod(dialog,"codex");
+  locateButton(dialog,"提交 Codex 翻译").click();
+  await setImmediate();
+  assert.equal(posts[0].base_version_id,version1);
+});

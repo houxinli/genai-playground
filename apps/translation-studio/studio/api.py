@@ -114,6 +114,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def enqueue(kind: str, payload: dict, idempotency_key: str | None = None) -> dict:
         validate_payload(kind, payload)
+        if kind == "translate" and payload.get("executor") == "codex" and "segment_indices" in payload:
+            payload = payload | {"segment_indices": sorted(payload["segment_indices"])}
         if "bundle_id" in payload:
             raise ValidationError("任务包由服务端签发。")
         previous = replay(kind, payload, idempotency_key)
@@ -160,8 +162,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if any(bundle[key] != value for key, value in frozen.items()):
                     raise ConflictError("原文或译文已改变，请刷新作品。")
                 frozen["bundle_id"] = bundle["bundle_id"]
-                if indices is not None:
-                    frozen["segment_indices"] = sorted(indices)
             payload = payload | frozen
         elif kind == "package":
             for document_id in payload["document_ids"]:

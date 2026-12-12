@@ -143,12 +143,13 @@ export async function showReader(context, identity) {
  const multiTouch=e=>{if(e.pointerType==="touch"&&!e.isPrimary)taps.cancel();};
  document.addEventListener("keydown",escape);document.addEventListener("pointerdown",multiTouch,{passive:true});
  shell.append(...[h("header",{class:"reader-heading"},
-  h("div",{class:"reader-back"},h("a",{href:"#/library"},"← 作品库"),linkButton("审校译文","#/library/"+identity)),
+  h("div",{class:"reader-back"},h("a",{href:"#/library"},"← 作品库"),
+   h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
   heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段")),
   toolbar,provenancePanel(context,doc),
   !pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
-   button("翻译这篇",()=>openTranslation(context,{works:[doc]}),"primary")),
+   button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),
   article,pagination].filter(Boolean));
  context.root.replaceChildren(shell);
  const sidebar=document.querySelector(".sidebar");

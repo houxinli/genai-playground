@@ -190,6 +190,23 @@ def test_retry_reuses_aligned_batch_and_first_used_names_under_new_lease(mac):
     assert not saved.exists()
 
 
+def test_rejected_finish_is_regenerated_on_retry(mac):
+    (mac / "finish").write_text('{"ok":false,"error":"invalid"}')
+    assert worker.run_once(mac) == 1
+    (mac / "finish").unlink()
+    assert worker.run_once(mac) == 0
+    assert len(records(mac, "prompts")) == 2
+
+
+def test_different_job_does_not_reuse_abandoned_results(mac):
+    interrupted(mac)
+    task = json.loads((mac / "task").read_text())
+    task["job_id"] = "f" * 64
+    (mac / "task").write_text(json.dumps(task))
+    assert worker.run_once(mac) == 0
+    assert len(records(mac, "prompts")) == 4
+
+
 def test_corrupt_saved_batch_is_rejected(mac):
     saved = interrupted(mac)
     content = json.loads(saved.read_text())
@@ -197,6 +214,7 @@ def test_corrupt_saved_batch_is_rejected(mac):
     saved.write_text(json.dumps(content))
     assert worker.run_once(mac) != 0
     assert records(mac, "requests")[-1]["code"] == "alignment"
+    assert not saved.exists()
 
 
 def test_rule_change_prevents_reusing_old_checkpoint(mac, monkeypatch):

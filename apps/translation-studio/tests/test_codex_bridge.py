@@ -153,3 +153,14 @@ def test_manual_agent_results_include_declared_provenance(setup):
     assert v["provenance"]["pipeline_status"] == "declared"
     assert len(v["provenance"]["segment_origins"]) == 2
     assert next(iter(v["provenance"]["origins"].values()))["bundle_id"] == bundle["bundle_id"]
+
+
+def test_replay_normalizes_indices_and_protects_duplicate_keys(setup):
+    s,c,d = setup
+    assert complete(s,assign(setup))["ok"]
+    payload = {"document_id":d["id"], "executor":"codex", "segment_indices":[1,0]}
+    first = job(c,"translate",payload,idempotency_key="first")
+    assert first.status_code==202
+    assert job(c,"translate",payload,idempotency_key="first").json()["id"] == first.json()["id"]
+    duplicate = job(c,"translate",payload,idempotency_key="second")
+    assert duplicate.status_code == 409

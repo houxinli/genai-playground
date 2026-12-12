@@ -523,7 +523,7 @@ strong { font-weight: 700; }
 /* 阅读视图保留正文选择、系统缩放和手势滚动。 */
 .reader-shell { max-width: 54rem; margin: 0 auto; }
 .reader-heading h1 { font-size: clamp(1.65rem,4.4vw,2.5rem); line-height: 1.35; overflow-wrap:anywhere; }
-.reader-back { display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.4rem; }
+.reader-back { display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.4rem; }
 .reader-toolbar { position:sticky;top:var(--reader-top,0px);z-index:12;display:flex;align-items:center;justify-content:space-between;gap:.75rem;background:#f6f6eeed;backdrop-filter:blur(14px);padding:.75rem 0;border-block:1px solid #d8ded2; }
 .reader-languages { display:flex;gap:.25rem; }
 .reader-languages [aria-pressed="true"] { background:#214b39;color:#fff; }

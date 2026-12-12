@@ -232,12 +232,16 @@ def _translate(directory: Path, codex: str, task: dict, lease: dict) -> None:
         return max(0.01, heartbeat_due - time.monotonic())
 
     digest = _digest([TRANSLATE, SCHEMA])
-    frozen = {k: task[k] for k in ("bundle_id", "segments", "indices", "title", "glossary")}
+    frozen = {k: task[k] for k in ("job_id", "bundle_id", "segments", "indices", "title", "glossary")}
     checkpoint = directory / "checkpoints" / (_digest([digest, frozen]) + ".json")
-    saved = json.loads(checkpoint.read_bytes())["batches"] if checkpoint.exists() else []
     batches = list(_batches(task))
-    if not isinstance(saved, list) or len(saved) > len(batches):
-        raise Failure("alignment")
+    try:
+        saved = json.loads(checkpoint.read_bytes())["batches"] if checkpoint.exists() else []
+        if not isinstance(saved, list) or len(saved) > len(batches):
+            raise ValueError()
+    except (ValueError, KeyError, TypeError, RecursionError):
+        checkpoint.unlink(missing_ok=True)
+        raise Failure("alignment") from None
     names, rows, title = {}, [], ""
     for n, batch in enumerate(batches):
         translate_title = not n and len(task["indices"]) == len(task["segments"])
@@ -247,7 +251,12 @@ def _translate(directory: Path, codex: str, task: dict, lease: dict) -> None:
         else:
             payload = batch_input(task, batch, names, translate_title)
             result = execute(codex, payload, renew)
-        rows.extend(aligned(task, batch, result, names))
+        try:
+            rows.extend(aligned(task, batch, result, names))
+        except Failure:
+            if resumed:
+                checkpoint.unlink(missing_ok=True)
+            raise
         if translate_title:
             title = result["title_zh"]
         if not resumed:
@@ -255,8 +264,13 @@ def _translate(directory: Path, codex: str, task: dict, lease: dict) -> None:
             _save(checkpoint, saved)
         if n + 1 == len(saved):
             _rpc(directory, "progress", **lease, completed=len(rows))
-    _rpc(directory, "finish", **lease, bundle_id=task["bundle_id"], rows=rows, title_zh=title,
-         model=None, prompt_sha256=digest)
+    try:
+        _rpc(directory, "finish", **lease, bundle_id=task["bundle_id"], rows=rows, title_zh=title,
+             model=None, prompt_sha256=digest)
+    except Failure as exc:
+        if str(exc) == "invalid":
+            checkpoint.unlink(missing_ok=True)
+        raise
     with suppress(OSError):
         checkpoint.unlink()
 

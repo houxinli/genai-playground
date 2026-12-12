@@ -134,6 +134,8 @@ class JobQueue:
                     (encoded,),
                 ).fetchone()
                 if previous:
+                    if idempotency_key is not None:
+                        raise ConflictError("已有相同翻译任务，请查看任务队列。")
                     return _decode(previous)
             identity, now = secrets.token_hex(32), utc_now()
             db.execute(
