@@ -78,6 +78,20 @@ def import_result(library, result):
         and "run_id" not in producer
     ):
         raise ValidationError("Agent 结果来源无效。")
+    def declared(key):
+        value = producer.get(key) if isinstance(producer, dict) else None
+        return value if isinstance(value, str) and value.strip() else None
+
+    actor = producer if isinstance(producer, str) else declared("name") or declared("executor") or "external-agent"
+    count = len(bundle["segments"])
+    origin = {"kind": "harness", "executor": actor, "model": declared("model"),
+              "bundle_id": bundle_id, "result_sha256": digest_json(result["translations"]),
+              "source_revision": bundle["revision_id"], "imported_at": utc_now(), "declaration": producer}
+    provenance = derive_provenance(None, count, list(range(count)), origin, extra={
+        "origin": "external-agent", "pipeline_id": declared("pipeline_id") or "agent-bundle",
+        "pipeline_version": declared("pipeline_version"), "pipeline_status": "declared",
+        "quality_status": "unreviewed",
+    })
     return library.publish(
         require_id(result["document_id"]),
         require_id(result["revision_id"]),
@@ -85,6 +99,7 @@ def import_result(library, result):
         expected_version_id=result["base_version_id"],
         producer=producer,
         glossary_snapshot=bundle["glossary"],
+        provenance=provenance,
     )
 
 

@@ -64,7 +64,7 @@ def test_auth_covers_reads_writes_downloads_and_openapi(client, settings):
     config = client.get(f"{API}/config", headers=AUTH)
     assert config.json() == {
         "llm_configured": True, "drive_configured": False, "pixiv_configured": False,
-        "fanbox_configured": False, "model": "fixture/model",
+        "fanbox_configured": False, "model": "fixture/model", "codex_paired": False, "codex_online": False,
     }
     assert all(secret not in config.text for secret in (str(settings.data_dir), TOKEN, settings.llm_api_key))
 

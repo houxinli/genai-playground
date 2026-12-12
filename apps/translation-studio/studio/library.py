@@ -355,7 +355,7 @@ class Library:
     def _publish(
         self, directory: Path, revision: dict, translations: list[str], expected_version_id: str | None,
         producer: str | dict, glossary_snapshot: list[dict] | None, *, manual_segment_index: int | None = None,
-        commit_guard=nullcontext, provenance: dict | None = None,
+        commit_guard=nullcontext, provenance: dict | None = None, title_zh: str | None = None,
     ) -> dict:
         core = _version_core(revision, translations, producer, glossary_snapshot, expected_version_id,
                              manual_segment_index=manual_segment_index, provenance=provenance)
@@ -376,6 +376,11 @@ class Library:
                 repeated.pop("translated_metadata")
             if digest_json(repeated) == expected_version_id:
                 return previous
+        if title_zh is not None:
+            if not isinstance(title_zh, str) or not title_zh.strip() or len(title_zh) > 1000 or len(title_zh.splitlines()) != 1:
+                raise ValidationError("中文标题格式无效。")
+            values = (core["translated_metadata"] or {}).get("values", {})
+            core["translated_metadata"] = {"version_id": None, "values": {**values, "metadata.title": title_zh.strip()}}
         with json_batch(commit_guard) as batch:
             version = self._write_version(directory, core, batch, provenance_blob=provenance)
             self._select(directory, version, write=batch.write)
@@ -390,7 +395,7 @@ class Library:
         expected_version_id: str | None,
         producer: str | dict,
         glossary_snapshot: list[dict] | None = None,
-        commit_guard=nullcontext, provenance: dict | None = None,
+        commit_guard=nullcontext, provenance: dict | None = None, title_zh: str | None = None,
     ) -> dict:
         """Publish a complete version only if both source and current still match."""
         directory = self._directory(document_id, existing=True)
@@ -401,7 +406,7 @@ class Library:
             self._check_current(directory, expected_version_id)
             revision = self._revision(directory, revision_id)
             return self._publish(directory, revision, translations, expected_version_id, producer, glossary_snapshot,
-                                 commit_guard=commit_guard, provenance=provenance)
+                                 commit_guard=commit_guard, provenance=provenance, title_zh=title_zh)
 
     def edit(self, document_id: str, index: int, text: str, expected_version_id: str) -> dict:
         """Apply one edit through the same revision, CAS, and QA gates as publish."""
