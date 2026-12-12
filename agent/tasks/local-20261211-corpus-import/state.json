@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261211-corpus-import",
+  "title": "Complete local corpus import and provenance",
+  "status": "active",
+  "branch": "feat/studio-corpus-import",
+  "objective": "Import572localworks as one baseline each, preserve translation provenance, add3Pixivauthors",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261211-studio-reader-deploy",
+      "paperbridge integration worktree"
+    ],
+    "out": [
+      "broker actions",
+      "original data mutation"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/10-corpus-provenance.md",
+      "purpose": "Migration/provenance contract",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "Export current corpus and preserve provenance",
+      "status": "in_progress",
+      "depends_on": [],
+      "acceptance": [
+        "Currentonly export and provenance regressions pass"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "UI and safe staged install",
+      "status": "pending",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "Manualcurrentpreserved, recoveryandUI tests pass"
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "Deploy and import all local works",
+      "status": "pending",
+      "depends_on": [
+        "S2"
+      ],
+      "acceptance": [
+        "Livecounts andsourcehashverified"
+      ]
+    },
+    {
+      "id": "S4",
+      "title": "Add Pixiv sample authors",
+      "status": "pending",
+      "depends_on": [
+        "S3"
+      ],
+      "acceptance": [
+        "3newauthors withactualdownloadedworks"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S1",
+    "instruction": "Implement tested current-only export and structured provenance",
+    "acceptance": [
+      "No historicalchain orsecrettransfer"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": []
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": null,
+  "next_task": null
+}
