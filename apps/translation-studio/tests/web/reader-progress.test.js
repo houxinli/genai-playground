@@ -97,6 +97,9 @@ test("resume directly at a paragraph fraction, preserving it across reflow and r
   browser.scrollTo(0,0);
   route.abort();
   await setImmediate();
+  assert.match(writes[0].body.writer,/^[a-f0-9]{32}$/);
+  assert.equal(writes[0].body.order,1);
+  delete writes[0].body.writer;delete writes[0].body.order;
   assert.deepEqual(writes,[{path:"documents/book/reading",method:"PUT",keepalive:true,
     body:{index:77,fraction:0.6,revision_id:"src",finished:false,expected_seq:9}}]);
 });
@@ -192,4 +195,30 @@ test("repeated formatting changes do not accumulate pixel rounding into the save
     assert.ok(Math.abs(rect.top + rect.height * .305 - 80) < 1);
   }
   route.abort();
+});
+
+test("pagehide sends the newest anchor even when the previous fetch is in flight",async t=>{
+  const pending=Promise.withResolvers();
+  const {context,browser,writes,route}=setup(t,{save:()=>pending.promise});
+  await showReader(context,"book");
+  browser.dispatchEvent(new Event("pagehide"));
+  browser.scroll(1960);
+  browser.dispatchEvent(new Event("pagehide"));
+  assert.equal(writes.length,2);
+  assert.equal(writes[1].body.index,78);
+  assert.ok(writes[1].body.order>writes[0].body.order);
+  pending.resolve({seq:11});route.abort();
+});
+
+test("the final save carries the newest position even after the older request failed",async t=>{
+ const first=Promise.withResolvers();
+ const {context,browser,route,writes}=setup(t,{save:body=>body.order===1?first.promise:{seq:10}});
+ context.registerReader=fn=>context.leave=fn;
+ await showReader(context,"book");
+ browser.dispatchEvent(new Event("pagehide"));
+ browser.scroll(1960);
+ const leaving=context.leave();
+ route.abort();first.reject(new Error("network"));
+ await leaving;
+ assert.deepEqual(writes.map(r=>r.body.index),[75,78]);
 });

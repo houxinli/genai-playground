@@ -10,9 +10,21 @@ export class APIError extends Error {
 
 export function makeClient({ token, signal, onUnauthorized, authMode = "token" } = {}) {
   return async function api(path, options = {}) {
+    // 在发送和记录 URL 之前取出私密搜索文字。
+    if (/^(shelf|study)\?/.test(path) && !options.method) {
+      const [endpoint, raw] = path.split("?");
+      const query = new URLSearchParams(raw);
+      const search = query.get("search");
+      if (search) {
+        query.delete("search");
+        options = {...options, method:"POST", body:{search}};
+        path = endpoint + (query.size ? "?" + query : "");
+      }
+    }
     const credential = authMode === "paperbridge" ? hostedToken() : token;
     const headers = credential ? { Authorization: "Bearer " + credential } : {};
-    const request = { method: options.method ?? "GET", headers, signal, credentials: "same-origin" };
+    const request = { method: options.method ?? "GET", headers, credentials: "same-origin",
+      ...(options.keepalive ? {keepalive: true} : {signal}) };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
       request.body = JSON.stringify(options.body);
@@ -29,7 +41,7 @@ export function makeClient({ token, signal, onUnauthorized, authMode = "token" }
     }
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      if (response.status === 401) onUnauthorized?.();
+      if (response.status === 401 && !signal?.aborted) onUnauthorized?.();
       throw new APIError(errorMessage(data, response.status), response.status);
     }
     return options.binary ? response.blob() : response.json();

@@ -85,7 +85,7 @@ export async function showLibrary(context) {
   if (!await fetchPage(libraryState.offset)) return;
   const resume = h("div");
   const search = input({
-    type: "search", value: filters.search || "", placeholder: "标题、作者或作品 ID", "aria-label": "搜索作品",
+    type: "search", maxlength: 500, value: filters.search || "", placeholder: "标题、作者或作品 ID", "aria-label": "搜索作品",
   });
   const creator = select([], filters.creator);
   const provider = select([["", "全部来源"], ...Object.entries(providers)], filters.provider);
@@ -240,6 +240,9 @@ export async function showLibrary(context) {
     });
   }
   context.signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  const more = h("details", {class:"shelf-more", open:Boolean(filters.creator||filters.provider||filters.reading||filters.status)},
+    h("summary", {}, "筛选"), h("div",{class:"shelf-extra"},
+      field("阅读", reading), field("翻译", status), field("作者", creator), field("来源", provider)));
   tableRegion.tabIndex = -1;
   root.replaceChildren(
     pageTitle("作品库", null, [linkButton("导入作品", "#/imports", "primary")]),
@@ -247,7 +250,7 @@ export async function showLibrary(context) {
     h("section", { class: "panel library-panel", "aria-label": "作品列表" },
       h("div", { class: "shelf-controls" }, search, field("排序", sort),
         h("label", { class: "checkbox-label" }, favorite, "仅收藏"),
-        field("阅读", reading), field("翻译", status), field("作者", creator), field("来源", provider)),
+        more),
       h("div", { class: "library-toolbar" }, count,
         h("div", { class: "actions" }, selectionCount, clear, translate, pack)),
       tableRegion));

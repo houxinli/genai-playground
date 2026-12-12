@@ -25,6 +25,9 @@ from .errors import ConflictError, NotFoundError, StudioError, ValidationError
 from .job_inputs import validate_payload
 from .jobs import JobQueue
 from .library import Library
+from .catalog import Catalog
+from .reading_store import ReadingStore
+from .reader_api import register_reader
 from .readings import ReadingService
 from .migration import LegacyImporter, parse_txt_source
 from .package_files import open_binary
@@ -79,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.require_access_token()
     library = Library(settings.data_dir)
+    catalog = Catalog(library)
+    store = ReadingStore(library)
     readings = ReadingService()
     queue = JobQueue(settings.data_dir)
     legacy = LegacyImporter(library, settings.import_roots)
@@ -90,6 +95,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     app.add_middleware(APIBoundary, token=settings.access_token)
     router = APIRouter(prefix="/api/v1", dependencies=[Security(HTTPBearer(auto_error=False))])
+
+    register_reader(router, catalog, store)
 
     @app.exception_handler(StudioError)
     async def studio_error(_request: Request, error: StudioError) -> JSONResponse:
@@ -176,6 +183,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def detail(
         document_id: str, version_id: str | None, offset: int, limit: int, qa_only: bool, version_offset: int,
+        resume: bool = False,
     ) -> dict:
         doc = library.get_document(document_id, version_id)
         doc.pop("text")
@@ -183,7 +191,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         doc["title_zh"] = ((translated or {}).get("values") or {}).get("metadata.title") or doc["metadata"].get("title_zh", "")
         matching = [segment for segment in doc["segments"] if segment["flags"]] if qa_only else doc["segments"]
         doc["segments_total"] = len(matching)
+        doc["reading"] = store.get(doc)
+        if resume and not qa_only:
+            start = ((doc["reading"]["index"] or 0) // 60) * 60
+            offset, limit = max(0, start - 1), 62
         doc["segments"] = matching[offset:offset + limit]
+        store.bookmarks(doc)
         doc["selected_version"] = next(
             (version for version in doc["versions"] if version["id"] == doc["version_id"]), None,
         )
@@ -209,7 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/dashboard")
     def dashboard() -> dict:
-        documents = library.list_documents()
+        documents = catalog.list_documents()
         jobs = [_public_job(job) for job in queue.list_jobs(10)]
         return {
             "documents": len(documents),
@@ -218,13 +231,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "stale" if doc["stale"] else "translated" if doc["current_version_id"] else "untranslated"
                 for doc in documents
             )),
+            "continue_reading": catalog.continue_reading(documents, store.all()),
             "recent_documents": documents[:6],
             "recent_jobs": jobs,
         }
 
     @router.get("/documents")
     def documents(offset: Offset = 0, limit: Limit = 100) -> dict:
-        return _page(library.list_documents(), offset, limit)
+        return _page(catalog.list_documents(), offset, limit)
 
     @router.post("/documents", status_code=201)
     def create_document(source: SourceInput) -> dict:
@@ -233,9 +247,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @router.get("/documents/{document_id}")
     def document(
         document_id: str, offset: Offset = 0, limit: Limit = 40, qa_only: bool = False,
-        version_offset: Offset = 0,
+        version_offset: Offset = 0, resume: bool = False,
     ) -> dict:
-        return detail(document_id, None, offset, limit, qa_only, version_offset)
+        return detail(document_id, None, offset, limit, qa_only, version_offset, resume)
 
     @router.get("/documents/{document_id}/readings")
     def document_readings(document_id: str, revision_id: str, offset: Offset = 0,

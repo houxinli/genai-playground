@@ -1,6 +1,7 @@
 import { provenancePanel } from "./provenance-panel.js";
 import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-state.js";
 import { ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
+import { passageSearch } from "./passage-search.js";
 import { openTranslation } from "./translation-picker.js";
 import { button, h, linkButton } from "./ui.js";
 import { readingProgress, currentParagraph } from "./reader-progress.js";
@@ -13,6 +14,8 @@ export async function showReader(context, identity) {
  const query=target==null?"resume=true":"offset="+Math.max(0,Math.floor(target/60)*60-1);
  const initial=await context.api("documents/"+identity+"?"+query+"&limit=62");
  if(!context.active())return;
+ if(context.targetRevision && context.targetRevision!==initial.revision_id)
+  throw new Error("这条书签来自旧版原文，请在学习本查看保存的例句。");
  const pin=initial.version_id,revision=initial.revision_id,pages=new ReadingPages(revision),taps=new TouchTap();
  const total=initial.segments_total,index=target??initial.reading?.index??0;
  if(index<0||index>=total)throw new Error("找不到此段，请从作品库重新打开。");
@@ -30,8 +33,10 @@ export async function showReader(context, identity) {
  }),"quiet-button reader-ruby-toggle",{"aria-pressed":String(readingsOn),title:"自动假名仅供参考，人名和多音词可能误读"});
  const instruction=h("span",{class:"reader-instruction"});
  const options=readerOptions(shell,total,preservePosition,i=>loadPage(Math.floor(i/60),i),()=>updateTop());
+ if(initial.reading)options.panel.append(passageSearch(context, initial, i=>loadPage(Math.floor(i/60),i)));
  const syncError=h("span",{class:"reader-sync-error",role:"alert",hidden:true});
  const progress=readingProgress(context,initial,message=>{syncError.hidden=!message;syncError.textContent=message;});
+ context.registerReader?.(()=>progress.flush(true));
  const toolbar=h("div",{class:"reader-toolbar"},
   h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
   options.trigger,options.focusToggle,
@@ -62,7 +67,7 @@ export async function showReader(context, identity) {
  function record(immediate=false){
   options.display(position);
   finish.textContent=position.finished?"从头重读":"标记读完";
-  if(!document.hidden){started=true;progress.update(position,immediate);}
+  if(!document.hidden){started=true;progress.update(position,immediate);}else started=false;
  }
  function onScroll(){
   if(!context.active()||document.hidden||alignedY===window.scrollY)return;
@@ -73,7 +78,7 @@ export async function showReader(context, identity) {
   record();
  }
  function visibility(){
-  if(document.hidden)progress.flush();
+  if(document.hidden)progress.flush(true);
   else if(!started)record();
  }
  function toggleFinished(){
@@ -155,6 +160,11 @@ export async function showReader(context, identity) {
      neighbors.map(row=>h("section",{},h("h3",{},"第 "+(row.index+1)+" 段"),h("p",{lang:"zh-Hans"},row.text||"此段尚无译文")))):null);
    const actions=h("div",{class:"reader-actions"},reveal,context.studyActions?.(doc,s));
    const element=h("section",{class:"reader-paragraph","data-index":s.index},ja,zh,note,actions);
+   const revealActions=()=>{if(shell.classList.contains?.("reader-focus"))preservePosition(()=>{
+    for(const view of views.values())view.element.classList.toggle("show-actions",view.element===element);
+   },element);};
+   ja.addEventListener("click",revealActions);
+   zh.addEventListener("click",revealActions);
    views.set(s.index,{element,ja,zh,trigger:reveal,note,source:s.source});
    reveal.addEventListener("click",()=>{taps.cancel();preservePosition(()=>setOpen(opened===s.index?null:s.index),element);});
    ja.addEventListener("dblclick",event=>{if(mouseDoubleClick(event))openNote(s.index);});
@@ -214,20 +224,30 @@ export async function showReader(context, identity) {
  };
  const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(updateTop):null;
  if(sidebar)observer?.observe(sidebar);
- window.addEventListener("resize",updateTop);updateTop();
+ let width=window.innerWidth;
+ function resize(){
+  updateTop();
+  if(width===window.innerWidth)return;
+  width=window.innerWidth;
+  if(initial.reading && window.scrollY>0)align(position);
+ }
+ window.addEventListener("resize",resize);updateTop();
  context.signal?.addEventListener("abort",()=>{
   // The router may have already reset scrollY. Flush the last observed position without measuring again.
   progress.flush();
   window.removeEventListener("scroll",onScroll);
   window.removeEventListener("pagehide",progress.flush);
+  window.removeEventListener("online",progress.flush);
   document.removeEventListener("visibilitychange",visibility);
   pages.begin(-1);pages.cache.clear();observer?.disconnect();
-  window.removeEventListener("resize",updateTop);document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",multiTouch);},{once:true});
+  window.removeEventListener("resize",resize);document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",multiTouch);},{once:true});
  draw();
  if(initial.reading){
   if(target!=null||index>0||position.fraction>0)align(position);
+  if(target!=null&&globalThis.history?.replaceState)history.replaceState(null,"","#/read/"+identity);
   window.addEventListener("scroll",onScroll,{passive:true});
   window.addEventListener("pagehide",progress.flush);
+  window.addEventListener("online",progress.flush);
   document.addEventListener("visibilitychange",visibility);
  }
  record();

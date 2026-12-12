@@ -1,4 +1,5 @@
 import { makeClient } from "./client.js";
+import { showStudy, studyActions } from "./study.js";
 import { showReader } from "./reader.js";
 import { loadIntegration, loginTarget, hostedSignedOut, clearHostedToken, logoutHosted } from "./integration.js";
 import { showDocument, showLibrary } from "./library.js";
@@ -33,6 +34,8 @@ let token = store.get(TOKEN_KEY) || "";
 let drafts = readDrafts();
 let config = null;
 let viewController;
+let flushReader;
+let navigationSave;
 let viewVersion = 0;
 let toast = null;
 let toastTimer = null;
@@ -40,11 +43,22 @@ let content = null;
 let navItems = [];
 const selection = new Map();
 const jobCursors = [null];
+const SHELF_KEY = "translation-studio.shelf";
 const libraryState = { filters: {}, offset: 0 };
+try {
+  const saved = JSON.parse(store.get(SHELF_KEY));
+  if (saved?.filters && typeof saved.filters === "object" && Number.isSafeInteger(saved.offset) && saved.offset >= 0) {
+    libraryState.filters = saved.filters;
+    if (typeof saved.filters.search === "string") libraryState.filters.search = saved.filters.search.slice(0,500);
+    libraryState.offset = saved.offset;
+  }
+} catch { /* 旧偏好损坏时使用第一页。 */ }
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
 const sections = [
   ["overview", "总览", "overview", showDashboard],
   ["library", "作品库", "library", showLibrary],
+  ["study", "学习本", "study", showStudy],
   ["jobs", "任务", "jobs", showJobs],
   ["glossary", "术语", "glossary", showGlossary],
   ["imports", "导入", "imports", showImports],
@@ -64,11 +78,13 @@ function logout(message) {
   config = null;
   token = "";
   drafts = new Drafts();
+  flushReader = null;
   selection.clear();
   jobCursors.splice(1);
   libraryState.filters = {};
   libraryState.offset = 0;
   window.clearTimeout(toastTimer);
+  store.clear(SHELF_KEY);
   store.clear(TOKEN_KEY);
   store.clear(DRAFTS_KEY);
   renderLogin(message);
@@ -116,7 +132,7 @@ function renderShell() {
     h("aside", { class: "sidebar" }, brand(), nav,
       h("footer", { class: "sidebar-footer" },
         h("span", { class: "connected" }, h("span", { class: "dot" }), "会话已连接"),
-        button("退出", async () => { try { if(authMode==="paperbridge")await logoutHosted();logout(); } catch(error){notify(error.message,"error");} }, "quiet-button"))),
+        button("退出", async () => { try { await flushReader?.(); if(authMode==="paperbridge")await logoutHosted();logout(); } catch(error){notify(error.message,"error");} }, "quiet-button"))),
     h("div", { class: "workspace" }, content, toast)));
 }
 
@@ -145,20 +161,25 @@ function syncRouteView() {
 
 async function renderRoute() {
   if (!config) return;
+  if (flushReader) {
+    navigationSave = flushReader();
+    flushReader = null;
+  }
   viewController?.abort();
   const controller = new AbortController();
   viewController = controller;
   const version = ++viewVersion;
   const [page = "overview", identity, subview, versionId, ...extra] = parseRoute();
   const section = sections.find(([key]) => key === (page === "read" ? "library" : page));
-  const isReader = page === "read" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
+  const isReader = page === "read" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
+    (!subview || /^\d{1,8}$/.test(subview)) && (!versionId || /^[0-9a-f]{64}$/.test(versionId));
   const isDetail = page === "library" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || (subview === "versions" && /^[0-9a-f]{64}$/.test(versionId ?? "")));
   const isReport = page === "imports" && /^[0-9a-f]{32}$/.test(identity ?? "") && !subview;
   const isJob = page === "jobs" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
   document.title = (section?.[1] || "页面未找到") + " · 翻译工作台";
   for (const item of navItems) {
-    if (item.dataset.section === page) item.setAttribute("aria-current", "page");
+    if (item.dataset.section === (isReader ? "library" : page)) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }
   const context = {
@@ -171,6 +192,11 @@ async function renderRoute() {
     drafts,
     selection,
     libraryState,
+    saveShelf: () => store.set(SHELF_KEY, JSON.stringify({filters: libraryState.filters, offset: libraryState.offset})),
+    targetRevision: isReader ? versionId : null,
+    targetIndex: isReader && subview ? Number(subview) : null,
+    registerReader: flush => { if (!controller.signal.aborted) flushReader = flush; },
+    studyActions: (doc, segment) => studyActions(context, doc, segment),
     jobCursors,
     active: () => !controller.signal.aborted && viewVersion === version,
     signal: controller.signal,
@@ -188,7 +214,15 @@ async function renderRoute() {
   };
   content.replaceChildren(pageTitle(section?.[1] || "页面未找到"), loading());
   try {
+    if (navigationSave) {
+      const previous = navigationSave;
+      const saved = await previous;
+      if (saved?.error && context.active()) notify(saved.error,"error");
+      if (previous === navigationSave) navigationSave = null;
+      if (!context.active()) return;
+    }
     if (isReader) await showReader(context, identity);
+    else if(page==="study"&&/^[0-9a-f]{64}$/.test(identity||"")&&!subview)await showStudy(context,identity);
     else if (isDetail) await showDocument(context, identity, versionId);
     else if (isJob) await showJobs(context, identity);
     else if (isReport) await showImports(context, identity);

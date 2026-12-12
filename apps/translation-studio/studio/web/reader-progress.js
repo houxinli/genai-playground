@@ -1,32 +1,38 @@
 export function readingProgress(context, doc, onError) {
-  let seq = doc.reading?.seq;
-  let pending = null, timer, saving = false, conflict = false;
+  const writer = Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,"0")).join("");
+  let seq = doc.reading?.seq, order = 0, acknowledged = 0;
+  let pending = null, timer, saving = null, conflict = false;
 
-  async function flush() {
+  function flush(leaving = false) {
     clearTimeout(timer);
-    if (!pending || saving || conflict) return;
-    const position = pending;
+    if (conflict) return;
+    if (saving && !leaving) return saving;
+    if (!pending) return saving;
+    const position = pending, serial = ++order;
     pending = null;
-    saving = true;
-    try {
-      const saved = await context.api("documents/" + doc.id + "/reading", {
-        method: "PUT", keepalive: true,
-        body: {...position, revision_id: doc.revision_id, expected_seq: seq},
-      });
-      seq = saved.seq;
-      saving = false;
-      if (context.active()) onError("");
-      if (pending) await flush();
-    } catch (error) {
-      saving = false;
+    const request = context.api("documents/" + doc.id + "/reading", {
+      method: "PUT", keepalive: true,
+      body: {...position, revision_id: doc.revision_id, expected_seq: seq, writer, order: serial},
+    }).then(saved => {
+      seq = Math.max(seq, saved.seq);
+      acknowledged = Math.max(acknowledged, serial);
+      if (context.active() && serial === order) onError("");
+    }).catch(error => {
+      if (serial !== order || serial <= acknowledged) return;
       conflict = error.status === 409;
       pending ??= position;
+      const message = conflict ? "阅读进度或原文已在其他页面更新。重新打开作品后可继续同步。" : "进度暂未保存，联网后将重试。";
       if (context.active()) {
-        const message = conflict ? "阅读进度或原文已更新。请重新打开作品，当前页面已停止同步。" : "进度未保存，请检查网络后重试。";
         onError(message);
         context.notify(message, "error");
       }
-    }
+      return {error:conflict ? message : "上次阅读位置未能同步，请检查网络。"};
+    }).finally(() => {
+      if (request === saving) saving = null;
+      if (!saving && pending && acknowledged >= serial) return flush();
+    });
+    saving = request;
+    return request;
   }
 
   function update(position, immediate = false) {

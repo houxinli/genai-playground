@@ -79,3 +79,16 @@
   .work-table .shelf-star { display: flex; }
   .library-toolbar > .actions:has(.button.primary:disabled) { display: none; }
 }
+
+.shelf-more { grid-column:1/-1; }
+.shelf-more summary { color:var(--green); font-size:.9rem; font-weight:600; }
+.shelf-extra {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin-top:.75rem;}
+@media(max-width:970px) {
+ .shelf-controls {grid-template-columns:minmax(0,1fr) auto auto;gap:.5rem .85rem;align-items:center;}
+ .shelf-controls > input {grid-column:1/-1;}
+ .shelf-more {display:contents;}
+ .shelf-more > summary {grid-column:3; list-style:revert;}
+ .shelf-extra {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;}
+ .shelf-controls .checkbox-label {min-height:2.6rem;}
+ .library-panel {padding:.75rem;}
+}
