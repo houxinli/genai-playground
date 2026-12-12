@@ -72,3 +72,27 @@ def test_resume_skips_finished_and_changed_sources_and_preserves_favorites(libra
     assert [doc["id"] for doc in recent["items"]] == [current["id"], old["id"]]
     assert recent["items"][0]["reading"]["fraction"] == .3
     assert "reading" not in catalog.list_documents()[0]
+
+
+def test_first_authenticated_request_does_not_reopen_every_summary(library, source, monkeypatch):
+    from fastapi.testclient import TestClient
+    from studio.api import create_app
+    from studio.config import Settings
+    import studio.library as files
+
+    for n in range(25):
+        library.ingest(source | {"source_id": str(n)})
+    app = create_app(Settings(data_dir=library.data_dir, access_token="fixture"))
+    with TestClient(app) as client:
+        reads = []
+        read_json = files.read_json
+
+        def observed(path):
+            if path.name in {"document.json", "current.json"}:
+                reads.append(path)
+            return read_json(path)
+
+        monkeypatch.setattr(files, "read_json", observed)
+        result = client.get("/api/v1/shelf", headers={"Authorization":"Bearer fixture"}).json()
+        assert len(result["items"]) == 20 and result["total"] == 25
+        assert not reads

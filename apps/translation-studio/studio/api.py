@@ -1,6 +1,8 @@
 """Authenticated HTTP entry point for Studio's library and worker queue."""
 
 from collections import Counter
+from contextlib import asynccontextmanager
+import logging
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -88,8 +90,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     queue = JobQueue(settings.data_dir)
     legacy = LegacyImporter(library, settings.import_roots)
     packages = PackageService(library, settings.data_dir)
+    @asynccontextmanager
+    async def lifespan(_app):
+        # 健康检查通过前先加载一次，避免首位读者承担整个书架的文件读取。
+        try:
+            catalog.list_documents()
+        except (StudioError, OSError, ValueError, KeyError, TypeError):
+            logging.getLogger(__name__).warning("Shelf warm-up skipped. Request will retry.")
+        yield
+
     app = FastAPI(
-        title="Translation Studio", docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
+        lifespan=lifespan, title="Translation Studio", docs_url=None, redoc_url=None, openapi_url="/api/v1/openapi.json",
     )
     if settings.trusted_hosts:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
