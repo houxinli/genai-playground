@@ -72,3 +72,21 @@
 - 陪读注解与旧派生产物保留，首版不重生成陪读版；远程 worker 和 SSO 不属于本次交付。
 
 完整职责、数据结构和验收契约见 [模块规范](specs/00-architecture.md)，运行方式见 [README](../README.md)。
+
+## Paperbridge 正式部署验收
+
+入口：[翻译阅读工作台](https://app.paperbridge.dev/translation/)。
+Paperbridge 发布提交 `6114b4f`，已合并 [PR161](https://github.com/houxinli/paperbridge/pull/161)；部署快照固定上游 `5171dd5`，上游实现见 [PR197](https://github.com/houxinli/genai-playground/pull/197)。
+
+- Studio：176项 Python、20项 Node 通过。Paperbridge 发布检查：496项 API、43项 worker、10项 Flappy、236项 web 及 Vite build 通过；采用通用 CI 配置 RUN_XIANGQI_CORE=false。本机默认 C++ ASAN 初始化失败，未修改该模块。旧翻译回归554项通过。
+- 真实 HTTPS：匿名401、其他已登录用户403、所有者200；88篇作品均有与原文匹配的译文版本，跨页段落59起的版本固定读取成功。
+- 首次导入：created88、existing0、errors0、pending_edits0。一次性卷重复导入：created0、existing88、errors0。
+- 旧小说库92个文件迁移前后 SHA256 一致：`84ee066e2f1e245e9da123091c1b145d94906a49b0e41f2a77c3d63646ed3cdf`。新旧库备份均在 VPS 私有目录，文件权限600。
+- 主 API 容器 `e7a9eb718fc5` 仍运行11天，未重启。新 API/代理健康，worker运行。部署未访问 broker/portfolio，也未操作交易。
+- 浏览器：390/768/1280合成数据布局、日/中/对照、段落中文提示、键盘、跨页上下文均通过；正式 HTTPS 入口和登录引导已显示，控制台无错误。实体手机未逐一验收。
+- Linux故障注入证明静态Cookie/Authorization被剥离，Studio缺席时旧站仍可启动；快照中断、所有者用户名被其他ID取得、部署同提交重试及范围不匹配均有 RED→GREEN 回归。
+- 线上 LLM/Pixiv/Fanbox/Drive 配置状态均为未配置，第三方真实写入未联调。阅读已导入文章不依赖这些凭据。
+
+取舍：独立服务隔离既有交易 API，增加一个轻量认证代理和一次 /auth/me 请求；使用原账号且限固定所有者；只复制线上88篇已发布作品；上游固定版本副本需显式同步。原库与未发布修订保持独立。
+
+待打磨：第二根手指落在段落外时，前次点按状态不立即清除；弹层中的极长无空格文本可能横向滚动。普通段落和显式“查看中文”按钮已验证。
