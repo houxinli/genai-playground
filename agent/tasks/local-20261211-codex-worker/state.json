@@ -2,12 +2,12 @@
   "schema_version": 1,
   "task_id": "local-20261211-codex-worker",
   "title": "Codex 翻译与执行方式选择",
-  "status": "active",
+  "status": "complete",
   "branch": "feat/studio-codex-translation",
   "objective": "使用已登录的 Codex 翻译截图作品，提供可用的网页翻译选择及溯源",
   "github": {
     "issue": null,
-    "pull_request": null
+    "pull_request": 200
   },
   "scope": {
     "in": [
@@ -34,7 +34,7 @@
     {
       "id": "S1",
       "title": "实现方式选择和 Codex 任务",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [],
       "acceptance": [
         "覆盖互斥执行、取消、发布和离线"
@@ -43,7 +43,7 @@
     {
       "id": "S2",
       "title": "部署并交付截图作品",
-      "status": "pending",
+      "status": "completed",
       "depends_on": [
         "S1"
       ],
@@ -52,21 +52,58 @@
       ]
     }
   ],
-  "next_action": {
-    "step_id": "S1",
-    "instruction": "实现专用任务和手机入口",
-    "acceptance": [
-      "队列与网页测试通过"
-    ]
-  },
+  "next_action": null,
   "validation": {
     "required_commands": [
       "make studio-test",
       "make agent-validate"
     ],
-    "last_results": []
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "250 Python and 36 Node checks passed",
+        "timestamp": "2026-12-12T06:39:17.384567+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-12T06:39:17.384567+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Validation passed for active task",
+        "timestamp": "2026-12-12T06:39:17.384567+00:00"
+      },
+      {
+        "command": "Mobile picker with synthetic source and real Codex CLI",
+        "status": "passed",
+        "summary": "2/2 published. No API key, 390px viewport, Codex chosen explicitly, manual Agent enabled, unconfigured API disabled.",
+        "timestamp": "2026-12-12T06:39:17.384567+00:00"
+      },
+      {
+        "command": "make translate-user MODE=verify",
+        "status": "passed",
+        "summary": "Selected work, 87 body rows and two metadata rows verified. Independent review, four wording fixes, 0 empty rows.",
+        "timestamp": "2026-12-12T06:39:17.384567+00:00"
+      },
+      {
+        "command": "Production HTTPS acceptance",
+        "status": "passed",
+        "summary": "87/87 source and translation hashes, Chinese title, Codex provenance, Mac online, 401/403/200, disabled API rejected before enqueue. 576 total, 555 translated.",
+        "timestamp": "2026-12-12T06:42:43.510083+00:00"
+      }
+    ]
   },
   "known_unrelated_changes": [],
-  "last_checkpoint": null,
+  "last_checkpoint": {
+    "checkpoint_id": "cp-codex-translation-complete",
+    "timestamp": "2026-12-12T06:42:43.510083+00:00",
+    "agent": "codex",
+    "observed_head": "2172ed0feee4437d67f3e9b7824f285c231c937a",
+    "summary": "Installed and verified the selected story and Codex workflow."
+  },
   "next_task": null
 }
