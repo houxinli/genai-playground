@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261211-codex-worker",
+  "title": "Codex 翻译与执行方式选择",
+  "status": "active",
+  "branch": "feat/studio-codex-translation",
+  "objective": "使用已登录的 Codex 翻译截图作品，提供可用的网页翻译选择及溯源",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261211-codex-worker",
+      "paperbridge integration worktree"
+    ],
+    "out": [
+      "broker actions",
+      "original data mutation"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/12-codex-translation.md",
+      "purpose": "翻译选择、权限、来源和校验",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "实现方式选择和 Codex 任务",
+      "status": "in_progress",
+      "depends_on": [],
+      "acceptance": [
+        "覆盖互斥执行、取消、发布和离线"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "部署并交付截图作品",
+      "status": "pending",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上核验 87 段和翻译入口"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S1",
+    "instruction": "实现专用任务和手机入口",
+    "acceptance": [
+      "队列与网页测试通过"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": []
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": null,
+  "next_task": null
+}
