@@ -3,16 +3,21 @@ import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-st
 import { ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
 import { openTranslation } from "./translation-picker.js";
 import { button, h, linkButton } from "./ui.js";
+import { readingProgress, currentParagraph } from "./reader-progress.js";
+import { preference, remember, readerOptions } from "./reader-options.js";
 
 const PREF="translation-studio.reader-language", RUBY_PREF="translation-studio.reader-readings";
-function preference(key,fallback){try{return localStorage.getItem(key)??fallback;}catch{return fallback;}}
-function remember(key,value){try{localStorage.setItem(key,value);}catch{}}
 
 export async function showReader(context, identity) {
- const initial=await context.api("documents/"+identity+"?offset=0&limit=62");
+ const target=context.targetIndex;
+ const query=target==null?"resume=true":"offset="+Math.max(0,Math.floor(target/60)*60-1);
+ const initial=await context.api("documents/"+identity+"?"+query+"&limit=62");
  if(!context.active())return;
  const pin=initial.version_id,revision=initial.revision_id,pages=new ReadingPages(revision),taps=new TouchTap();
- let doc=initial,page=0,mode=readingMode(preference(PREF,"ja"),Boolean(pin)),busy=false,opened=null;
+ const total=initial.segments_total,index=target??initial.reading?.index??0;
+ if(index<0||index>=total)throw new Error("找不到此段，请从作品库重新打开。");
+ let position={index,fraction:target==null?initial.reading?.fraction||0:0,finished:initial.reading?.finished||false};
+ let doc=initial,page=Math.floor(index/60),mode=readingMode(preference(PREF,"ja"),Boolean(pin)),busy=false,opened=null;
  let readingsOn=preference(RUBY_PREF,"on")!=="off",pageReadings=null,pending=null,readingsMessage="";
  const views=new Map();
  const heading=h("h1",{}),article=h("div",{class:"reader-text"}),pageLabel=h("span",{class:"quiet","aria-live":"polite"});
@@ -24,17 +29,57 @@ export async function showReader(context, identity) {
   taps.cancel();readingsOn=!readingsOn;remember(RUBY_PREF,readingsOn?"on":"off");applyMode();loadReadings();
  }),"quiet-button reader-ruby-toggle",{"aria-pressed":String(readingsOn),title:"自动假名仅供参考，人名和多音词可能误读"});
  const instruction=h("span",{class:"reader-instruction"});
- const toolbar=h("div",{class:"reader-toolbar"},h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
-  h("div",{class:"reader-hints"},instruction,readingStatus));
+ const options=readerOptions(shell,total,preservePosition,i=>loadPage(Math.floor(i/60),i),()=>updateTop());
+ const syncError=h("span",{class:"reader-sync-error",role:"alert",hidden:true});
+ const progress=readingProgress(context,initial,message=>{syncError.hidden=!message;syncError.textContent=message;});
+ const toolbar=h("div",{class:"reader-toolbar"},
+  h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
+  options.trigger,options.focusToggle,
+  h("div",{class:"reader-hints"},options.progress,instruction,readingStatus),
+  syncError,options.panel);
+ const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
+ const footer=h("div",{class:"reader-end"},linkButton("返回作品库","#/library","quiet-button"),finish);
  const previous=button("上一页",()=>loadPage(page-1)),next=button("下一页",()=>loadPage(page+1));
  const pagination=h("nav",{class:"reader-pagination","aria-label":"文章分页"},previous,pageLabel,next);
  const translated=()=>Boolean(doc.version_id)&&doc.segments.every(s=>typeof s.text==="string"&&s.text.trim());
+ let stickyTop=0,alignedY=null,started=false;
+ const line=()=>stickyTop+toolbar.getBoundingClientRect().height;
+
+ function align({index,fraction}){
+  const rect=views.get(index).element.getBoundingClientRect();
+  window.scrollBy(0,rect.top+rect.height*fraction-line());
+  alignedY=window.scrollY;
+ }
  function preservePosition(action,element=null){
-  const anchor=element||[...article.children].find(n=>n.getBoundingClientRect().bottom>toolbar.getBoundingClientRect().bottom+4);
-  const top=anchor?.getBoundingClientRect().top,y=window.scrollY;
+  const reading=window.scrollY>0 && article.getBoundingClientRect().top<=line();
+  // Do not feed pixel-rounded scroll offsets back into the saved fraction on every reflow.
+  const anchor=reading&&!element?(alignedY===window.scrollY?position:currentParagraph(views,line())):null;
+  const top=reading&&element?.getBoundingClientRect().top;
   action();
-  if(anchor&&y>0)requestAnimationFrame(()=>{if(context.active()&&anchor.isConnected&&Math.abs(window.scrollY-y)<2)
-   window.scrollBy(0,anchor.getBoundingClientRect().top-top);});
+  if(anchor)align(anchor);
+  else if(reading&&element)window.scrollBy(0,element.getBoundingClientRect().top-top);
+ }
+ function record(immediate=false){
+  options.display(position);
+  finish.textContent=position.finished?"从头重读":"标记读完";
+  if(!document.hidden){started=true;progress.update(position,immediate);}
+ }
+ function onScroll(){
+  if(!context.active()||document.hidden||alignedY===window.scrollY)return;
+  alignedY=null;
+  const anchor=currentParagraph(views,line());
+  if(anchor.index===position.index&&anchor.fraction===position.fraction)return;
+  position={...anchor,finished:position.finished};
+  record();
+ }
+ function visibility(){
+  if(document.hidden)progress.flush();
+  else if(!started)record();
+ }
+ function toggleFinished(){
+  if(position.finished){loadPage(0,0,true);return;}
+  position={...position,finished:true};
+  record(true);
  }
  function setOpen(index){
   for(const [key,view] of views){
@@ -108,7 +153,8 @@ export async function showReader(context, identity) {
     h("p",{lang:"zh-Hans"},s.text||"此段尚无译文"),
     neighbors.length?h("details",{class:"reader-neighbors"},h("summary",{},"前后段中文"),
      neighbors.map(row=>h("section",{},h("h3",{},"第 "+(row.index+1)+" 段"),h("p",{lang:"zh-Hans"},row.text||"此段尚无译文")))):null);
-   const element=h("section",{class:"reader-paragraph","data-index":s.index},ja,zh,reveal,note);
+   const actions=h("div",{class:"reader-actions"},reveal,context.studyActions?.(doc,s));
+   const element=h("section",{class:"reader-paragraph","data-index":s.index},ja,zh,note,actions);
    views.set(s.index,{element,ja,zh,trigger:reveal,note,source:s.source});
    reveal.addEventListener("click",()=>{taps.cancel();preservePosition(()=>setOpen(opened===s.index?null:s.index),element);});
    ja.addEventListener("dblclick",event=>{if(mouseDoubleClick(event))openNote(s.index);});
@@ -122,20 +168,29 @@ export async function showReader(context, identity) {
   previous.disabled=busy||page===0;next.disabled=busy||page+1>=win.pages;pagination.hidden=win.pages===1;
   applyMode();loadReadings();
  }
- async function loadPage(requested){
+ async function loadPage(requested,targetIndex,restart=false){
   if(busy)return;
-  const win=readerWindow(doc.segments_total,requested);busy=true;previous.disabled=true;next.disabled=true;
+  const win=readerWindow(total,requested);busy=true;previous.disabled=true;next.disabled=true;
   try{
-   const endpoint="documents/"+identity+(pin?"/versions/"+pin:"");
-   const value=await context.api(endpoint+"?offset="+win.offset+"&limit="+win.limit);
-   if(!context.active())return;
-   if(value.revision_id!==revision||value.version_id!==pin)throw new Error("原文或译文已更新，请重新打开文章。");
-   doc=value;page=win.page;busy=false;draw();shell.scrollIntoView({block:"start"});
+   if(win.page!==page){
+    const endpoint="documents/"+identity+(pin?"/versions/"+pin:"");
+    const value=await context.api(endpoint+"?offset="+win.offset+"&limit="+win.limit);
+    if(!context.active())return;
+    if(value.revision_id!==revision||value.version_id!==pin)throw new Error("原文或译文已更新，请重新打开文章。");
+    doc=value;page=win.page;draw();
+   }
+   position={index:targetIndex??win.start,fraction:0,finished:!restart&&position.finished};
+   options.close();
+   if(initial.reading)align(position);
+   else shell.scrollIntoView?.({block:"start"});
+   record(restart);
   }catch(error){if(context.active()&&error.name!=="AbortError")context.notify(error.message,"error");}
-  finally{busy=false;if(context.active()){const w=readerWindow(doc.segments_total,page);previous.disabled=page===0;next.disabled=page+1>=w.pages;}}
+  finally{busy=false;if(context.active()){const w=readerWindow(total,page);previous.disabled=page===0;next.disabled=page+1>=w.pages;}}
  }
  function escape(event){
-  if(event.key!=="Escape"||opened===null)return;
+  if(event.key!=="Escape")return;
+  if(!options.panel.hidden){options.close();options.trigger.focus({preventScroll:true});return;}
+  if(opened===null)return;
   const view=views.get(opened),focused=view?.note.contains(document.activeElement);
   preservePosition(()=>setOpen(null),view?.element);
   if(focused)view.trigger.focus({preventScroll:true});
@@ -150,14 +205,30 @@ export async function showReader(context, identity) {
   !pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
    button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),
-  article,pagination].filter(Boolean));
+  article,pagination,footer].filter(Boolean));
  context.root.replaceChildren(shell);
  const sidebar=document.querySelector(".sidebar");
- const updateTop=()=>shell.style.setProperty("--reader-top",window.matchMedia("(max-width:730px)").matches?(sidebar?.getBoundingClientRect().height||0)+"px":"0px");
+ const updateTop=()=>{
+  stickyTop=window.matchMedia("(max-width:730px)").matches?sidebar?.getBoundingClientRect().height||0:0;
+  shell.style.setProperty("--reader-top",stickyTop+"px");
+ };
  const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(updateTop):null;
  if(sidebar)observer?.observe(sidebar);
  window.addEventListener("resize",updateTop);updateTop();
- context.signal?.addEventListener("abort",()=>{pages.begin(-1);pages.cache.clear();observer?.disconnect();
+ context.signal?.addEventListener("abort",()=>{
+  // The router may have already reset scrollY. Flush the last observed position without measuring again.
+  progress.flush();
+  window.removeEventListener("scroll",onScroll);
+  window.removeEventListener("pagehide",progress.flush);
+  document.removeEventListener("visibilitychange",visibility);
+  pages.begin(-1);pages.cache.clear();observer?.disconnect();
   window.removeEventListener("resize",updateTop);document.removeEventListener("keydown",escape);document.removeEventListener("pointerdown",multiTouch);},{once:true});
  draw();
+ if(initial.reading){
+  if(target!=null||index>0||position.fraction>0)align(position);
+  window.addEventListener("scroll",onScroll,{passive:true});
+  window.addEventListener("pagehide",progress.flush);
+  document.addEventListener("visibilitychange",visibility);
+ }
+ record();
 }
