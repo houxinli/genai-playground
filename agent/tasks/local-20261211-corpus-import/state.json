@@ -12,7 +12,8 @@
   "scope": {
     "in": [
       "apps/translation-studio",
-      "agent/tasks/local-20261211-studio-reader-deploy",
+      "Makefile",
+      "agent/tasks/local-20261211-corpus-import",
       "paperbridge integration worktree"
     ],
     "out": [
@@ -34,7 +35,7 @@
     {
       "id": "S1",
       "title": "Export current corpus and preserve provenance",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [],
       "acceptance": [
         "Currentonly export and provenance regressions pass"
@@ -43,7 +44,7 @@
     {
       "id": "S2",
       "title": "UI and safe staged install",
-      "status": "pending",
+      "status": "in_progress",
       "depends_on": [
         "S1"
       ],
@@ -75,10 +76,10 @@
     }
   ],
   "next_action": {
-    "step_id": "S1",
-    "instruction": "Implement tested current-only export and structured provenance",
+    "step_id": "S2",
+    "instruction": "Implement provenance version/UI and staged installation with recovery",
     "acceptance": [
-      "No historicalchain orsecrettransfer"
+      "Manual edits preserved; no source mutations; structured trace visible"
     ]
   },
   "validation": {
@@ -86,7 +87,14 @@
       "make studio-test",
       "make agent-validate"
     ],
-    "last_results": []
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "181Python/20Node",
+        "timestamp": "2026-12-12T01:23:55.465349+00:00"
+      }
+    ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": null,
