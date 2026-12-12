@@ -44,7 +44,7 @@
     {
       "id": "S2",
       "title": "UI and safe staged install",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "S1"
       ],
@@ -55,7 +55,7 @@
     {
       "id": "S3",
       "title": "Deploy and import all local works",
-      "status": "pending",
+      "status": "in_progress",
       "depends_on": [
         "S2"
       ],
@@ -76,10 +76,10 @@
     }
   ],
   "next_action": {
-    "step_id": "S2",
-    "instruction": "Implement provenance version/UI and staged installation with recovery",
+    "step_id": "S3",
+    "instruction": "Review, deploy pinned Studio and stage/install verified full corpus",
     "acceptance": [
-      "Manual edits preserved; no source mutations; structured trace visible"
+      "572works9authors554translated, source hashes unchanged, existing API preserved"
     ]
   },
   "validation": {
@@ -91,12 +91,24 @@
       {
         "command": "make studio-test",
         "status": "passed",
-        "summary": "181Python/20Node",
-        "timestamp": "2026-12-12T01:23:55.465349+00:00"
+        "summary": "190Python/22Node; mobile390provenance/authorfilter browser verified",
+        "timestamp": "2026-12-12T01:33:01.532307+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-12T01:33:01.532307+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
-  "last_checkpoint": null,
+  "last_checkpoint": {
+    "checkpoint_id": "cp-corpus-implementation-ready",
+    "timestamp": "2026-12-12T01:33:01.532307+00:00",
+    "agent": "codex",
+    "observed_head": "c7d282b3112c33855b92857dee43f360748847ac",
+    "summary": "Current-only export and provenance/UI/staged installer implemented"
+  },
   "next_task": null
 }

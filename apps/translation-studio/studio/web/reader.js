@@ -1,3 +1,4 @@
+import { provenancePanel } from "./provenance-panel.js";
 import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-state.js";
 import { button, feedback, h, linkButton } from "./ui.js";
 
@@ -100,7 +101,7 @@ export async function showReader(context, identity) {
   shell.append(...[h("header",{class:"reader-heading"},
     h("div",{class:"reader-back"},h("a",{href:"#/library"},"← 作品库"),linkButton("审校译文","#/library/"+identity)),
     heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段")),
-    toolbar,!pin&&feedback(doc.stale?"原文已经更新，当前页面不混用旧译文。":"此篇还没有已发布的中文译文。"),article,pagination].filter(Boolean));
+    toolbar,provenancePanel(context, doc),!pin&&feedback(doc.stale?"原文已经更新，当前页面不混用旧译文。":"此篇还没有已发布的中文译文。"),article,pagination].filter(Boolean));
   context.root.replaceChildren(shell,dialog);
   const sidebar=document.querySelector(".sidebar");
   const updateTop=()=>shell.style.setProperty("--reader-top",window.matchMedia("(max-width:730px)").matches?(sidebar?.getBoundingClientRect().height||0)+"px":"0px");

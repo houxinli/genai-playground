@@ -64,6 +64,8 @@ def validate_provenance(value: dict|None, segment_count: int) -> dict|None:
     return copy.deepcopy(value)
 
 def provenance_summary(value: dict|None) -> dict:
+    if value and value.get("storage") == "sha256-json-v1":
+        return copy.deepcopy(value["summary"])
     if not value:
         return {"available":False,"models":[],"executors":[],"unknown_model_segments":0,"ambiguous_segments":0,"manual_segments":0}
     models=set();executors=set();unknown=ambiguous=manual=0
@@ -79,12 +81,17 @@ def provenance_summary(value: dict|None) -> dict:
         ambiguous+=len(signatures)>1
     return {"available":True,"models":sorted(models),"executors":sorted(executors),
             "unknown_model_segments":unknown,"ambiguous_segments":ambiguous,"manual_segments":manual,
-            "segments":len(value["segment_origins"]),"quality_status":value.get("quality_status","unreviewed"),
+            "segments":len(value["segment_origins"]),"origin":value.get("origin"),
+            "legacy_version_created_at":value.get("legacy",{}).get("version_created_at"),"quality_status":value.get("quality_status","unreviewed"),
             "pipeline_id":value.get("pipeline_id"),"pipeline_version":value.get("pipeline_version"),
             "pipeline_status":value.get("pipeline_status"),"prompt_sha256":value.get("prompt_sha256"),
             "selection_reason":value.get("legacy",{}).get("selection_reason"),
             "legacy_version_id":value.get("legacy",{}).get("version_id"),
             "translation_completed_at":value.get("translation_completed_at")}
+
+def provenance_reference(value: dict, count: int) -> dict:
+    validate_provenance(value, count)
+    return {"schema_version":1, "storage":"sha256-json-v1", "sha256":digest_json(value), "summary":provenance_summary(value)}
 
 def derive_provenance(base: dict|None, count: int, indices: list[int], origin: dict, *, extra: dict|None=None) -> dict:
     value=validate_provenance(base,count) or {"schema_version":1,"origins":{},"segment_origins":[[] for _ in range(count)],"metadata_origins":{}}

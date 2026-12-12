@@ -532,3 +532,9 @@ body.reader-has-peek { overflow:hidden; }
 .reader-paragraph { touch-action: manipulation; }
 
 .legacy-reading-link { color: inherit; text-underline-offset: .15em; }
+
+.provenance-panel {margin:1rem 0;padding:1rem;border:1px solid var(--line,#d9e1e8);border-radius:12px;background:var(--panel,#fff);}
+.provenance-panel summary {cursor:pointer;font-weight:600;}
+.provenance-panel dl>div {display:grid;grid-template-columns:minmax(7em,.6fr) minmax(0,1fr);gap:.75rem;padding:.35rem 0;}
+.provenance-panel dt {color:var(--muted,#627080);}
+.provenance-panel dd {margin:0;overflow-wrap:anywhere;}

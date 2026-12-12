@@ -1,3 +1,4 @@
+import { provenancePanel } from "./provenance-panel.js";
 import { allPages, parseJSON, readTextFile, saveJSON } from "./client.js";
 import { documentStatus, documentStates, filterDocuments, formatDate, providers, statusLabel } from "./state.js";
 import {
@@ -65,7 +66,8 @@ export async function showLibrary(context) {
   const search = input({
     type: "search", value: filters.search || "", placeholder: "搜索标题、作者或作品 ID",
   });
-  const creator = select([["", "全部作者"], ...titles.map((title) => [title, title])], filters.creator);
+  const names = new Map(works.map(work => [work.creator_id, work.creator_name || work.creator_id]));
+  const creator = select([["", "全部作者"], ...titles.map(id => [id, names.get(id) === id ? id : names.get(id) + " · " + id])], filters.creator);
   const provider = select([["", "全部来源"], ...Object.entries(providers)], filters.provider);
   const status = select([["", "全部状态"], ...Object.entries(documentStates)], filters.status);
   const tableRegion = h("div", { class: "work-table-region" });
@@ -174,7 +176,7 @@ export async function showLibrary(context) {
         return h("tr", {},
           h("td", { class: "checkbox-cell" }, check),
           cell(workLink(work), h("a", {href:"#/library/"+work.id,class:"review-link","aria-label":"审校 "+work.title},"审校"), h("small", { class: "row-meta" },
-            work.creator_id + " · " + work.segment_count + " 段",
+            (work.creator_name || work.creator_id) + " · " + work.segment_count + " 段",
             h("span", { class: "narrow-inline" }, " · " + (providers[work.provider] || work.provider)))),
           h("td", { class: "wide-column" }, providers[work.provider] || work.provider),
           cell(workBadge(work)),
@@ -452,6 +454,7 @@ export async function showDocument(context, documentId, versionId) {
         !historical && !context.config.llm_configured && feedback("API 模型未配置。可使用 Agent 任务包完成翻译。"),
         !historical && oldDrafts(context, doc, render, pendingSegments),
       ].filter(Boolean),
+      ...[provenancePanel(context, doc)].filter(Boolean),
       h("div", { class: "detail-grid" }, reading,
         h("aside", { class: "detail-aside" }, history, !historical && exchangePanel(context, doc, refresh))));
     if (Number.isInteger(focusIndex)) {

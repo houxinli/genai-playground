@@ -149,7 +149,8 @@ class PackageService:
                     lines.append(segment["text"])
                 chapters.append((heading, lines))
                 snapshots.append(
-                    {"id": did, "revision_id": doc["revision_id"], "version_id": doc["version_id"]}
+                    {"id": did, "revision_id": doc["revision_id"], "version_id": doc["version_id"],
+                     "producer": version["producer"], "provenance": version.get("provenance")}
                 )
             now = utc_now()
             filename = _filename(title, variant, format)

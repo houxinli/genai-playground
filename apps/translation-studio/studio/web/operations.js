@@ -511,6 +511,9 @@ export async function showPackages(context) {
             h("a", { href: "#/library/" + work.id + "/versions/" + work.version_id },
               "作品 " + shortId(work.id) + " · 版本 " + shortId(work.version_id))))))),
       h("div", { class: "actions package-actions" },
+        button("下载溯源清单", () => context.perform(async () => {
+          saveJSON(await context.api("packages/" + item.id + "/manifest"), "manifest-" + item.id.slice(0,10) + ".json");
+        }), "quiet-button"),
         button("下载", (event) => context.perform(async () => {
           const control = event.currentTarget;
           control.disabled = true;

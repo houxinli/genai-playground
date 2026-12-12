@@ -9,7 +9,7 @@
 每篇在新库只建立一个legacy baseline；原文/译文都不做改写。旧文件的所有内容保持不变。原文中有多余副本或格式不完整的条目必须报告，不静默漏掉。
 
 ## 溯源
-每个不可变译文版本可附 provenance(schema_version=1)，参加内容hash。来源集合按正文0-based段号对应，metadata来源单独对应。保留所选旧candidate/segment/revision/version/parent ID、selected attestation、task/result digest、knowledge snapshot、选择策略、来源文件相对路径和SHA256。
+每个不可变译文版本可附 provenance(schema_version=1)，参加内容hash。实际证据保存在同作品下按SHA256寻址的不可变JSON，版本保存hash与摘要；普通阅读不解析证据文件，显式导出时验证hash并展开。来源集合按正文0-based段号对应，metadata来源单独对应。保留所选旧candidate/segment/revision/version/parent ID、selected attestation、task/result digest、knowledge snapshot、选择策略、来源文件相对路径和SHA256。
 attestation按ID去重并校验ID与内容/候选绑定；多条来源不能最后写入覆盖。model只取明确记录的model，执行器name单列；未知model/prompt/pipeline版本/run ID为null，不从文件夹名字猜。
 日期区分原作品发布时间、版本生成时间、来源声明完成时间和迁移时间。legacy attestation日期和1970占位不标为翻译完成时间。
 历史译文状态为“历史译文，未复核”。规则QA不等于人工质量认证。未来新API记录pipeline标识、prompt hash、请求/返回model、现有run ID、完成时间和源/术语绑定；prompt改动拒绝续跑旧checkpoint。人工修改保留派生来源并标明修改段号，局部重译保留未改段来源。
