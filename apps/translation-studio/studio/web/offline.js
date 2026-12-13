@@ -49,12 +49,14 @@ export async function showOffline(context, fallback=false) {
     return;
   }
   const {books,queue,transfers}=device;
-  const search=input({type:"search",placeholder:"搜索书名或作者","aria-label":"搜索本机作品"});
+  const view=context.view || {};
+  if (view.selected!==undefined) device.selected=view.selected;
+  const search=input({type:"search",value:view.search||"",placeholder:"搜索书名或作者","aria-label":"搜索本机作品"});
   const results=h("div",{class:"device-list"});
   const choices=h("div",{class:"pack-choices"});
   const count=h("strong");
   const sync=h("small",{class:"quiet",role:"status"});
-  let packs=[], rows=[], generation=0, visible=40;
+  let packs=[], rows=[], generation=0, visible=view.visible || 40;
 
   async function load() {
     const request=++generation;
@@ -78,6 +80,7 @@ export async function showOffline(context, fallback=false) {
     const selected=packs.find(pack=>pack.id===device.selected);
     const picker=select(options,selected?.id || "",{"aria-label":"切换离线合集"});
     picker.addEventListener("change",()=>{
+      context.checkpoint?.();
       device.selected=picker.value;
       search.value="";
       visible=40;
@@ -113,6 +116,7 @@ export async function showOffline(context, fallback=false) {
 
   function draw() {
     if (!context.active()) return;
+    Object.assign(view,{search:search.value,selected:device.selected||"",visible});
     const available=packPanel();
     const q=search.value.trim().normalize("NFKC").toLowerCase();
     const shown=available.filter(row=>[row.title,row.title_zh,row.creator_name].join(" ").normalize("NFKC").toLowerCase().includes(q));
@@ -140,7 +144,7 @@ export async function showOffline(context, fallback=false) {
   search.addEventListener("input",()=>{visible=40;draw();});
   const clear=button("清空本机副本",()=>perform(async()=>{
     if (!confirm("清空本机所有合集、作品和待同步进度？云端作品不受影响。")) return;
-    await books.clear();
+    await books.clear(false);
     queue.clear();
     transfers.dismiss();
     device.selected="";
@@ -163,7 +167,7 @@ export async function showOffline(context, fallback=false) {
     }
   },context.signal);
   await load();
-  sync.textContent=await device.shell ?
+  device.shell.then(ready=>{sync.textContent=ready ?
     "仅在当前浏览器和登录会话中可用。自动读音保留已加载的页面，浏览器可能在空间不足时回收缓存。" :
-    "页面资源尚未保存，断网时可能不能重新打开，请联网刷新。";
+    "页面资源尚未保存，断网时可能不能重新打开，请联网刷新。";});
 }

@@ -1,3 +1,6 @@
+import {createMastery} from "./mastery.js";
+import {showMastery} from "./mastery-ui.js";
+import {createNavigation} from "./navigation.js";
 import { startDevice, showOffline } from "./offline.js";
 import { transient } from "./offline-progress.js";
 import { hostedToken, deviceCredential, bindDevice, forgetDevice, DEVICE_SCOPE_KEY,
@@ -42,6 +45,7 @@ let disconnected = false;
 let session = 0;
 let credential;
 let storageIssue = "";
+let mastery, navigation, backButton;
 const currentCredential = () => authMode === "paperbridge" ? deviceCredential() : token;
 
 async function releaseCookieShelf() {
@@ -69,7 +73,12 @@ async function connect(settings) {
   device = opened;
   disconnected = !settings;
   config = settings || {};
+  navigation=createNavigation(history,location,()=>window.scrollY);
   renderShell();
+  const profile=await createMastery(api,device?.books,notify);
+  if (ticket!==session) {profile.close();return;}
+  mastery=profile;
+  if (settings) mastery.sync();
   const [page,identity] = parseRoute();
   if (settings && device) {
     const reader = ["read","offline"].includes(page) && identity;
@@ -89,11 +98,11 @@ window.addEventListener("storage",event=>{
 window.addEventListener("pageshow",checkSession);
 window.addEventListener("focus",()=>{
   checkSession();
-  if (config && navigator.onLine) device?.queue.drain();
+  if (config && navigator.onLine) {device?.queue.drain();mastery?.sync();}
 });
 window.addEventListener("online",async()=>{
   if (!config) return;
-  await device?.queue.drain();
+  await Promise.all([device?.queue.drain(),mastery?.sync()]);
   if (disconnected && !/^(read|offline)\//.test(parseRoute().join("/"))) location.reload();
 });
 let viewController;
@@ -141,6 +150,9 @@ function logout(message) {
   if (typeof message !== "string") message = "";
   viewController?.abort();
   ++session;
+  mastery?.close();
+  mastery=null;
+  navigation=null;
   if (authMode==="paperbridge" && credential?.startsWith("cookie:") && currentCredential()===credential) forgetDevice();
   storageIssue="";
   device?.signOut().catch(()=>renderLogin("已退出，本机清理未完成，请清除站点数据。"));
@@ -196,10 +208,11 @@ function renderShell() {
   navItems = sections.map(([name, label, glyph]) =>
     h("a", { class: "nav-item", href: "#/" + name, "data-section": name }, icon(glyph), h("span", {}, label)));
   nav.append(...navItems);
+  backButton=button("← 返回",()=>navigation?.back(),"shell-back",{"aria-label":"返回上一页"});
   content = h("main", { id: "studio-main", tabindex: "-1", class: "main-content" });
   toast = h("div", { class: "toast-slot", "aria-live": "polite" });
   document.body.replaceChildren(h("div", { class: "app-shell" },
-    h("aside", { class: "sidebar" }, brand(), nav,
+    h("aside", { class: "sidebar" }, h("div",{class:"shell-head"},backButton,brand()), nav,
       h("footer", { class: "sidebar-footer" },
         h("span", { class: "connected" }, h("span", { class: "dot" }), disconnected?"离线阅读":"会话已连接"),
         button("退出", async () => {
@@ -223,6 +236,17 @@ function notify(text, type = "success") {
   toastTimer = window.setTimeout(() => toast?.replaceChildren(), 9_000);
 }
 
+function undo(text,restore) {
+  window.clearTimeout(toastTimer);
+  const action=button("撤销",async()=>{
+    action.disabled=true;
+    try {await restore();notify("已撤销");}
+    catch (error) {notify(error.message,"error");}
+  },"secondary");
+  toast.replaceChildren(h("div",{class:"feedback undo-row",role:"status"},h("span",{},text),action));
+  toastTimer=window.setTimeout(()=>toast?.replaceChildren(),7500);
+}
+
 function parseRoute() {
   return location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
 }
@@ -234,13 +258,14 @@ function navigate(route) {
 }
 
 function syncRouteView() {
-  if (!config) return;
+  if (!config || !navigation?.arrive()) return;
+  toast?.replaceChildren();
   content.focus({ preventScroll: true });
   window.scrollTo(0, 0);
-  renderRoute();
+  renderRoute(true);
 }
 
-async function renderRoute() {
+async function renderRoute(restore=false) {
   if (!config) return;
   if (flushReader) {
     navigationSave = flushReader();
@@ -251,7 +276,15 @@ async function renderRoute() {
   viewController = controller;
   const version = ++viewVersion;
   const [page = "overview", identity, subview, versionId, ...extra] = parseRoute();
-  const section = sections.find(([key]) => key === (page === "read" ? "library" : page));
+  const view=navigation.view;
+  const scroll=navigation.scroll;
+  backButton.hidden=!navigation.canBack();
+  if (page==="library" && !identity && view.shelf) {
+    libraryState.filters={...view.shelf.filters};
+    libraryState.offset=view.shelf.offset;
+  }
+  const navKey=page==="read"?"library":page==="mastery"?"study":page;
+  const section = sections.find(([key]) => key === navKey);
   const isReader = (page === "read" || page === "offline") && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || /^\d{1,8}$/.test(subview)) && (!versionId || /^[0-9a-f]{64}$/.test(versionId));
   const isDetail = page === "library" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
@@ -260,11 +293,15 @@ async function renderRoute() {
   const isJob = page === "jobs" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
   document.title = (section?.[1] || "页面未找到") + " · 翻译工作台";
   for (const item of navItems) {
-    if (item.dataset.section === (page === "read" ? "library" : page)) item.setAttribute("aria-current", "page");
+    if (item.dataset.section === navKey) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }
   const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
+    mastery,undo,view,
+    checkpoint:()=>{navigation.checkpoint();backButton.hidden=false;},
+    back:()=>navigation.back(),
+    cleanRoute:hash=>navigation.clean(hash),
     device,storageIssue,hosted:authMode==="paperbridge",disconnected,localOnly:page==="offline" || disconnected,
     api: (path,opts)=>api(path,device && /^(dashboard$|shelf\?)/.test(path) ? {timeout:3500,...opts} : opts),
     root: content,
@@ -272,9 +309,12 @@ async function renderRoute() {
     drafts,
     selection,
     libraryState,
-    saveShelf: () => store.set(SHELF_KEY, JSON.stringify({filters: libraryState.filters, offset: libraryState.offset})),
-    targetRevision: isReader ? versionId : null,
-    targetIndex: isReader && subview ? Number(subview) : null,
+    saveShelf: () => {
+      view.shelf={filters:{...libraryState.filters},offset:libraryState.offset};
+      store.set(SHELF_KEY,JSON.stringify(view.shelf));
+    },
+    targetRevision: isReader ? versionId || view.anchor?.revision : null,
+    targetIndex: isReader ? (subview ? Number(subview) : view.anchor?.index ?? null) : null,
     lastReader,
     registerReader(flush,work) {
       if (!controller.signal.aborted) {
@@ -307,7 +347,10 @@ async function renderRoute() {
       if (previous === navigationSave) navigationSave = null;
       if (!context.active()) return;
     }
-    if (disconnected && page !== "offline" && !isReader) await showOffline(context,true);
+    if (page==="mastery" && !identity) {
+      document.title="学习偏好 · 翻译工作台";
+      showMastery(context);
+    } else if (disconnected && page !== "offline" && !isReader) await showOffline(context,true);
     else if (isReader) await showReader(context, identity);
     else if(page==="study"&&/^[0-9a-f]{64}$/.test(identity||"")&&!subview)await showStudy(context,identity);
     else if (isDetail) await showDocument(context, identity, versionId);
@@ -316,6 +359,7 @@ async function renderRoute() {
     else if (section && !identity) await section[3](context);
     else content.replaceChildren(pageTitle("页面未找到"),
       empty("找不到此页面", "请通过工作台导航继续。", button("返回总览", () => navigate("overview"))));
+    if (restore===true && !isReader && scroll && context.active()) window.scrollTo(0,scroll);
   } catch (error) {
     if (context.active() && error.name !== "AbortError") {
       if (device && transient(error) && !identity && ["library","overview"].includes(page)) {
@@ -327,6 +371,7 @@ async function renderRoute() {
   }
 }
 
+window.addEventListener("popstate", syncRouteView);
 window.addEventListener("hashchange", syncRouteView);
 async function initialize() {
 try { authMode = await loadIntegration(); } catch(error) {

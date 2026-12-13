@@ -11,6 +11,7 @@ export function directories(context, filters, panel, change) {
   const shelf = h("section",{class:"directory-panel",hidden:true});
   const applied = h("div",{class:"directory-active"});
   let ticket = 0;
+  const view=context.view || {};
   const buttons = options.map(([key,label])=>button(label,()=>open(key),"directory-tab"));
   tabs.append(...buttons);
   const node = h("section",{class:"directory"},tabs,applied,shelf);
@@ -24,6 +25,8 @@ export function directories(context, filters, panel, change) {
   }
 
   function pick(key, value) {
+    context.checkpoint?.();
+    view.directory=null;
     display("");
     change(key,value);
   }
@@ -44,7 +47,9 @@ export function directories(context, filters, panel, change) {
     applied.replaceChildren(...chips);
   }
 
-  async function open(key) {
+  async function open(key,restore=false) {
+    if (!restore && key!==(view.directory?.key || "")) context.checkpoint?.();
+    if (!restore) view.directory=key?{key}:null;
     display(key);
     if (!key) return;
     const token = ticket;
@@ -56,11 +61,14 @@ export function directories(context, filters, panel, change) {
     try {
       const {groups} = await context.api("shelf?"+query);
       if (token!==ticket || !context.active()) return;
-      const search = input({type:"search",placeholder:"查找"+labels[key],"aria-label":"查找"+labels[key]});
-      const order = select([["count","作品最多"],["name","按名称"]],"count",{"aria-label":"分类排序"});
+      const search = input({type:"search",value:view.directory?.query || "",placeholder:"查找"+labels[key],"aria-label":"查找"+labels[key]});
+      const order = select([["count","作品最多"],["name","按名称"]],view.directory?.order || "count",{"aria-label":"分类排序"});
       const tally = h("small",{class:"quiet",role:"status"});
       const list = h("div",{class:"directory-grid directory-"+key});
       function render() {
+        const previous=view.directory;
+        const limit=previous?.query===search.value && previous?.order===order.value ? previous.limit||60 : 60;
+        view.directory={key,query:search.value||"",order:order.value,limit};
         const needle = normalized(search.value || "");
         const rows = groups.filter(g=>normalized(g.name+" "+(g.creator||"")).includes(needle));
         if (order.value==="name") rows.sort((a,b)=>a.name.localeCompare(b.name,"ja",{numeric:true}));
@@ -69,7 +77,8 @@ export function directories(context, filters, panel, change) {
         if (!rows.length) list.append(feedback("没有匹配项，请调整搜索或清空筛选。"));
         let shown = 0;
         function more() {
-          for (const row of rows.slice(shown,shown+60)) {
+          const end=shown===0?limit:shown+60;
+          for (const row of rows.slice(shown,end)) {
             const detail = row.creator || providers[row.provider] || "";
             const card = button("",()=>pick(key,row.key),"directory-card",{
               "aria-pressed":String(row.key===filters[key]),"aria-label":row.name+" · "+row.count+" 篇",
@@ -86,7 +95,8 @@ export function directories(context, filters, panel, change) {
               list.append(h("div",{class:"directory-choice"},card,save));
             } else list.append(card);
           }
-          shown += 60;
+          shown=end;
+          view.directory.limit=shown;
           if (shown<rows.length) {
             const next = button("再显示 "+Math.min(60,rows.length-shown)+" 项",()=>{next.remove();more();},"secondary");
             list.append(next);
@@ -103,7 +113,7 @@ export function directories(context, filters, panel, change) {
     }
   }
   display("");
-  return {node,drawActive,pick};
+  return {node,drawActive,pick,restore:()=>view.directory?.key && open(view.directory.key,true)};
 }
 
 export function workGroups(work,pick) {

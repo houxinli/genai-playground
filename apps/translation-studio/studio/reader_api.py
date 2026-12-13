@@ -30,6 +30,14 @@ class Position(Input):
     expected_seq: int = Field(ge=0, lt=2**53)
 
 
+class Mastery(Input):
+    kind: Literal["word", "grammar"]
+    name: str = Field(min_length=1, max_length=512)
+    reading: str = Field(default="", max_length=512)
+    state: Literal["known", "focus", "normal"]
+    expected_seq: int = Field(ge=0, lt=2**53)
+
+
 class Favorite(Input):
     favorite: bool
 
@@ -129,6 +137,14 @@ def register_reader(router: APIRouter, catalog, store):
     @router.post("/documents/{document_id}/study")
     def save_card(document_id: str, value: SaveCard):
         return store.add(document_id, **value.model_dump())
+
+    @router.get("/mastery")
+    def mastery():
+        return {"items": store.mastery()}
+
+    @router.put("/mastery")
+    def mark(value: Mastery):
+        return store.mark(**value.model_dump())
 
     @router.post("/study")
     @router.get("/study")

@@ -146,3 +146,47 @@ def test_note_creation_conflict_is_not_reported_as_a_save(pair):
     assert b.post(url+"/study",json=payload).json()["id"]==one["id"]
     assert b.post(API+"/study",json={"search":"我的理解"}).json()["total"]==1
     assert b.post(API+"/shelf",json={"search":"庭"}).json()["total"]==1
+
+
+def test_mastery_across_works_and_inflections_preserves_notes(pair, monkeypatch):
+    a,b,d,url=pair
+    e=ingest(a, source_id="other", text="読みます。")
+    def tokens(root,text):
+        return {"tokens":[{"lemma":"読む","reading":"よむ","text":"読みます" if "ます。"==text[-3:] else "読んだ",
+                           "pos":"动词","meaning":"读"}]}
+    monkeypatch.setattr("studio.reading_store.lookup_segment",tokens)
+    def add(doc):
+        word="読みます" if doc==e else "読んだ"
+        res=a.post(f"{API}/documents/{doc['id']}/study",json={"revision_id":doc["revision_id"],"index":0,
+                   "version_id":None,"word":word,"note":"原笔记"})
+        assert res.status_code==200
+        return res.json()
+    first=add(d)
+    pref=dict(kind="word",name="読む",reading="よむ",state="known",expected_seq=0)
+    path=API+"/mastery"
+    assert a.put(path,json=pref).json()["seq"]==1
+    assert b.put(path,json=pref|{"state":"focus"}).status_code==409
+    assert len(b.get(path).json()["items"])==1
+    assert b.get(API+"/study?filter=learning").json()["total"]==0
+    assert add(e)["mastered"]
+    assert b.get(API+"/study?filter=mastered").json()["total"]==2
+    assert b.put(path,json=pref|{"state":"normal","expected_seq":1}).status_code==200
+    cards=a.get(API+"/study?filter=learning").json()["items"]
+    assert len(cards)==2 and all(c["note"]=="原笔记" for c in cards)
+    card=next(c for c in cards if c["id"]==first["id"])
+    assert b.patch(API+"/study/"+card["id"],json={"mastered":True,"expected_seq":card["seq"]}).is_success
+    assert a.get(path).json()["items"][0]["state"]=="known"
+    assert a.get(API+"/study?filter=mastered").json()["total"]==2
+
+
+def test_mastery_without_cards_and_grammar_undo(pair):
+    a,b,_,_=pair
+    path=API+"/mastery"
+    body=dict(kind="grammar",name="わけではない",state="known",expected_seq=0)
+    assert a.put(path,json=body).status_code==200
+    assert b.put(path,json=body).json()["seq"]==1
+    assert a.put(path,json=body|{"reading":"よむ"}).status_code==422
+    assert a.put(path,json=body|{"name":" "}).status_code==422
+    assert b.put(path,json=body|{"expected_seq":1,"state":"focus"}).json()["state"]=="focus"
+    assert b.put(path,json=body|{"expected_seq":2,"state":"normal"}).json()["seq"]==3
+    assert a.get(API+"/study").json()["total"]==0
