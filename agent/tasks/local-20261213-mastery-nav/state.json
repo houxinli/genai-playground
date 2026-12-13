@@ -2,7 +2,7 @@
   "schema_version": 1,
   "task_id": "local-20261213-mastery-nav",
   "title": "掌握反馈和返回路径",
-  "status": "active",
+  "status": "complete",
   "branch": "feat/studio-mastery-nav",
   "objective": "跨作品隐藏已掌握内容，优先显示重点，返回上个页面并恢复浏览位置。",
   "github": {
@@ -44,7 +44,7 @@
     {
       "id": "S2",
       "title": "独立发布及线上验证",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "S1"
       ],
@@ -53,13 +53,7 @@
       ]
     }
   ],
-  "next_action": {
-    "step_id": "S2",
-    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
-    "acceptance": [
-      "线上资源完整、私有文章仍需授权、原始库保留"
-    ]
-  },
+  "next_action": null,
   "validation": {
     "required_commands": [
       "make studio-test",
@@ -70,29 +64,41 @@
         "command": "make studio-test",
         "status": "passed",
         "summary": "288 Python and 80 Node tests passed",
-        "timestamp": "2026-12-13T21:06:39.675902+00:00"
+        "timestamp": "2026-12-13T21:09:03.457771+00:00"
       },
       {
         "command": "conda run -n llm python -m pytest tasks/translation/src -q",
         "status": "passed",
         "summary": "554 passed",
-        "timestamp": "2026-12-13T21:06:39.675902+00:00"
+        "timestamp": "2026-12-13T21:09:03.457771+00:00"
       },
       {
         "command": "Mastery and navigation",
         "status": "passed",
         "summary": "Two clients against the local HTTP service, offline queues, conflict checks, history restoration, paired study panels and undo.",
-        "timestamp": "2026-12-13T21:06:39.675902+00:00"
+        "timestamp": "2026-12-13T21:09:03.457771+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-13T21:09:03.457771+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge d34712c and Studio f5a8d39. All 35 static resources matched. Anonymous preferences return 401. Deployed image tested on temporary DB for marks, conflicts and undo. 582 works intact. Physical iPhone layout not verified.",
+        "timestamp": "2026-12-13T21:09:03.457771+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-mastery-nav-tests",
-    "timestamp": "2026-12-13T21:06:39.675902+00:00",
+    "checkpoint_id": "cp-mastery-nav-release",
+    "timestamp": "2026-12-13T21:09:03.457771+00:00",
     "agent": "codex",
-    "observed_head": "f5a8d39617e21fb24efae0b9df5a11a9d50c8a97",
-    "summary": "Verified global feedback and safe in-app navigation."
+    "observed_head": "2d5a84f53d6db5d19c5d58730a30916993e30f20",
+    "summary": "Paperbridge d34712c and Studio f5a8d39. All 35 static resources matched. Anonymous preferences return 401. Deployed image tested on temporary DB for marks, conflicts and undo. 582 works intact. Physical iPhone layout not verified."
   },
   "next_task": null
 }
