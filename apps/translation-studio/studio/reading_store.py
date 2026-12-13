@@ -89,6 +89,12 @@ class ReadingStore:
         row = db.execute("SELECT * FROM reading WHERE document_id=?", (doc["id"],)).fetchone()
         return reading_for(doc, row)
 
+    def positions(self) -> list[dict]:
+        """Return only device reconciliation fields, excluding favorites, notes and writer identity."""
+        with self.db() as db:
+            return list(db.execute("""SELECT document_id,revision_id,position,fraction,finished,updated_at,seq
+                                      FROM reading WHERE position IS NOT NULL AND updated_at IS NOT NULL"""))
+
     def latest(self) -> dict | None:
         """Resolve the latest reading anchor without scanning the full shelf on every job poll."""
         with self.db() as db:

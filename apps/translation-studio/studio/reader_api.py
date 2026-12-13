@@ -102,6 +102,10 @@ def register_reader(router: APIRouter, catalog, store):
             return Response(status_code=413)
         return Response(payload, media_type="application/json")
 
+    @router.get("/reading-positions")
+    def reading_positions():
+        return {"items": store.positions()}
+
     @router.put("/documents/{document_id}/reading")
     def progress(document_id: str, value: Position):
         return store.save(document_id, **value.model_dump())

@@ -1,3 +1,4 @@
+import {readTime} from "./device-books.js";
 import {readerWindow} from "./reader-state.js";
 import {transient} from "./offline-progress.js";
 import {button,h} from "./ui.js";
@@ -50,9 +51,10 @@ export function validateSnapshot(doc,expected) {
 
 export async function cacheBook(books,initial,api) {
   const {id,revision_id,version_id,reading,title,segment_count,title_zh} = initial;
+  const openedAt=readTime();
   const previous = await books.get(id);
   if (matches(previous,initial)) {
-    await books.touch(id,reading);
+    await books.touch(id,reading,openedAt);
     return previous;
   }
   const doc = initial.segments.length === segment_count ? initial :
@@ -62,7 +64,7 @@ export async function cacheBook(books,initial,api) {
     creator_name:doc.creator_name || initial.metadata?.creator_name || initial.creator_id,
     segments:doc.segments.map(({index,source,text})=>({index,source,text}))};
   if (previous?.revision_id === revision_id) book.annotations = previous.annotations;
-  await books.put(book);
+  await books.put(book,null,null,openedAt);
   return book;
 }
 

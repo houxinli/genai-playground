@@ -367,3 +367,29 @@ test("feedback survives an offline restart and book removal, isolates sessions, 
   await reopened.clear();
   assert.equal(rows.size,0);
 });
+
+test("real reading order survives pin, ruby, background replacement and cloud reconciliation",async t=>{
+  browser(t);
+  const shelf=await openBooks("token",credential);
+  const a=book(41), b=book(42), c=book(43);
+  c.reading.index=null;
+  const pack={id:"one",items:[a,b,c].map(({id,revision_id,version_id})=>({id,revision_id,version_id}))};
+  await shelf.setPack(pack);
+  for(const item of [a,b,c]) await shelf.put(item,pack.id);
+  await shelf.touch(a.id,a.reading,1000);
+  await shelf.touch(b.id,b.reading,2000);
+  await shelf.pin(a.id,true);
+  await shelf.annotate(a.id,revision_id,{revision_id,offset:0,segments:[]});
+  await shelf.put(a,pack.id);
+  let rows=new Map((await shelf.list()).map(r=>[r.id,r]));
+  assert.equal(rows.get(a.id).lastReadAt,1000);
+  assert.equal(rows.get(b.id).lastReadAt,2000);
+  assert.equal(rows.get(c.id).lastReadAt,0);
+  const cloud={...a.reading,document_id:a.id,index:0,seq:4,updated_at:"2026-01-22T12:30:10Z"};
+  assert.equal(await shelf.mergeReadings([{...cloud,revision_id:"c".repeat(64)}],()=>null),false);
+  assert.equal(await shelf.mergeReadings([cloud],()=>({})),false);
+  assert.equal(await shelf.mergeReadings([cloud],()=>null),true);
+  assert.equal(await shelf.mergeReadings([cloud],()=>null),false);
+  assert.equal((await shelf.list()).find(r=>r.id===a.id).lastReadAt,Date.parse(cloud.updated_at));
+  assert.equal((await shelf.get(a.id)).reading.seq,4);
+});
