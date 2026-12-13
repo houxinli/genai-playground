@@ -1737,3 +1737,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 [书架与学习本](../../../apps/translation-studio/docs/specs/13-bookshelf.md) 将阅读进度和学习卡单独存放，不改作品版本及生成溯源。
 
 [离线阅读](../../../apps/translation-studio/docs/specs/14-offline-reading.md) 将公开页面资源与会话加密的全文、已加载读音分开保存，断网进度沿用原文修订和序号校验。
+
+[分类书架](../../../apps/translation-studio/docs/specs/15-collections.md) 以原文修订为单位索引作者、系列和标签。两个 [Mac 接单器](../../../apps/translation-studio/docs/specs/16-mac-parallel.md) 以作品为单位共享队列，单篇按原有顺序翻译。

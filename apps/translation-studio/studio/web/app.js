@@ -140,6 +140,7 @@ function logout(message) {
   jobCursors.splice(1);
   libraryState.filters = {};
   libraryState.offset = 0;
+  libraryState.sequence = [];
   window.clearTimeout(toastTimer);
   store.clear(SHELF_KEY);
   store.clear(TOKEN_KEY);

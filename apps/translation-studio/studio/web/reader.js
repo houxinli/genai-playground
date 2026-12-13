@@ -44,6 +44,12 @@ export async function showReader(context, identity) {
   h("div",{class:"reader-hints"},options.progress,instruction,readingStatus),
   syncError,context.pendingProgress,options.panel);
  const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
+ const sequence=initial.offline?[]:context.libraryState?.sequence || [];
+ const at=sequence.indexOf(identity);
+ const across=at<0?null:h("nav",{class:"jump-pages","aria-label":"系列阅读"},
+  at>0&&linkButton("上一篇","#/read/"+sequence[at-1]),
+  h("a",{href:"#/library"},"系列筛选 · "+(at+1)+" / "+sequence.length+" 篇"),
+  at+1<sequence.length&&linkButton("下一篇","#/read/"+sequence[at+1]));
  const footer=h("div",{class:"reader-end"},linkButton(initial.offline?"返回离线书架":"返回作品库",initial.offline?"#/offline":"#/library","quiet-button"),finish);
  const previous=button("上一页",()=>loadPage(page-1)),next=button("下一页",()=>loadPage(page+1));
  const pagination=h("nav",{class:"reader-pagination","aria-label":"文章分页"},previous,pageLabel,next);
@@ -217,7 +223,7 @@ export async function showReader(context, identity) {
   !initial.offline&&!pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
    button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),
-  article,pagination,footer].filter(Boolean));
+  article,pagination,across,footer].filter(Boolean));
  context.root.replaceChildren(shell);
  const sidebar=document.querySelector(".sidebar");
  const updateTop=()=>{

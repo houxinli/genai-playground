@@ -62,9 +62,12 @@ def register_reader(router: APIRouter, catalog, store):
               creator: Search = "", provider: Literal["", "local", "pixiv", "fanbox"] = "",
               status: Literal["", "translated", "untranslated", "stale"] = "",
               reading: Literal["", "unread", "reading", "finished"] = "", favorite: bool = False,
-              sort: Literal["updated", "recent"] = "updated", query: TextSearch | None = None):
+              sort: Literal["updated", "recent", "series"] = "updated",
+              group: Literal["", "author", "series", "tag"] = "", author: Search = "", series: Search = "",
+              tag: Search = "", query: TextSearch | None = None):
         return catalog.shelf(store.all(), offset=offset, limit=limit, search=query.search if query else search, creator=creator,
-                             provider=provider, status=status, reading=reading, favorite=favorite, sort=sort)
+                             provider=provider, status=status, reading=reading, favorite=favorite, sort=sort,
+                             group=group, author=author, series=series, tag=tag)
 
     @router.get("/documents/{document_id}/offline")
     def snapshot(document_id: str, revision_id: ObjectID, version_id: ObjectID | None = None) -> Response:

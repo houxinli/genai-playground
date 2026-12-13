@@ -2,8 +2,10 @@
 
 import os
 import re
+import unicodedata
 from threading import Lock
 
+from .collections import classify, collection_order, entries, with_labels
 from .errors import NotFoundError
 from .library import Library
 
@@ -40,26 +42,25 @@ def _progress(reading: dict) -> str:
     return "unread" if reading["index"] is None else "reading"
 
 
-def _matches(document: dict, tokens: list[str]) -> bool:
-    fields = ("title", "creator_name", "creator_id", "source_id", "provider", "id")
-    text = " ".join(document.get(field, "") for field in fields).casefold()
-    return all(token in text for token in tokens)
-
-
 class Catalog:
     def __init__(self, library: Library):
         self.library = library
         self._root = library.data_dir / "library"
         self._cache: dict[str, tuple[tuple, dict]] = {}
         self._lock = Lock()
+        self._index: dict[str, dict] = {}
 
     def list_documents(self) -> list[dict]:
+        return self._snapshot()[0]
+
+    def _snapshot(self) -> tuple[list[dict], dict]:
         """Refresh changed pointers on every request, including writes by the separate worker."""
         with self._lock:
             if not self._root.is_dir():
                 self._cache.clear()
-                return []
-            cache = {}
+                self._index = {}
+                return [], {}
+            cache, index = {}, {}
             with os.scandir(self._root) as entries:
                 for entry in entries:
                     if not re.fullmatch(r"[0-9a-f]{64}", entry.name) or not entry.is_dir(follow_symlinks=False):
@@ -74,10 +75,21 @@ class Catalog:
                             cached = identity, self.library.get_summary(entry.name)
                         except NotFoundError:
                             continue
+                    doc = cached[1]
+                    revision = doc["revision_id"]
+                    if revision in self._index:
+                        index[revision] = self._index[revision]
+                    else:
+                        try:
+                            source_data = self.library.get_revision(doc["id"], revision)
+                        except NotFoundError:
+                            continue
+                        index[revision] = classify(doc, source_data["metadata"])
                     cache[entry.name] = cached
+            self._index = index
             self._cache = cache
         documents = [summary.copy() for _, summary in cache.values()]
-        return sorted(documents, key=lambda doc: (doc["updated_at"], doc["id"]), reverse=True)
+        return sorted(documents, key=lambda doc: (doc["updated_at"], doc["id"]), reverse=True), index
 
     @staticmethod
     def continue_reading(documents: list[dict], readings: dict) -> list[dict]:
@@ -97,28 +109,59 @@ class Catalog:
     def shelf(
         self, readings: dict, *, offset: int = 0, limit: int = 20, search: str = "", creator: str = "",
         provider: str = "", status: str = "", reading: str = "", favorite: bool = False, sort: str = "updated",
+        group: str = "", author: str = "", series: str = "", tag: str = "",
     ) -> dict:
-        """Filter before slicing and keep the author selector independent of the current page."""
-        documents = self.list_documents()
-        tokens = search.casefold().split()
-        names = {}
+        """Count before paging. Each directory keeps the other dimensions' active filters."""
+        documents, index = self._snapshot()
+        tokens = unicodedata.normalize("NFKC", search).casefold().split()
+        selected = {"author": author, "series": series, "tag": tag}
+        names, groups, active = {}, {}, {}
         matches = []
         for doc in documents:
-            author = doc["creator_id"]
-            if author not in names or names[author] == author:
-                names[author] = doc.get("creator_name") or author
-            if (creator and author != creator) or (provider and doc["provider"] != provider):
+            identity = doc["creator_id"]
+            info = index[doc["revision_id"]]
+            if identity not in names or names[identity] == identity:
+                names[identity] = doc.get("creator_name") or identity
+            excluded = False
+            for dimension, key in selected.items():
+                if not key or dimension == group:
+                    continue
+                if dimension == "tag":
+                    found = key in info["tag"] or (key == "none" and not info["tag"])
+                    if found:
+                        active[dimension] = info["tag"].get(key, "无标签")
+                else:
+                    found = info[dimension]["key"] == key
+                    if found:
+                        active[dimension] = info[dimension]["name"]
+                if not found:
+                    excluded = True
+            if excluded or (creator and identity != creator) or (provider and doc["provider"] != provider):
                 continue
-            if (status and status != _status(doc)) or (tokens and not _matches(doc, tokens)):
+            if (status and status != _status(doc)) or any(token not in info["search"] for token in tokens):
                 continue
             progress = reading_for(doc, readings.get(doc["id"]))
             if (favorite and not progress["favorite"]) or (reading and reading != _progress(progress)):
                 continue
-            matches.append(doc | {"reading": progress})
+            if group:
+                for entry in entries(info, group):
+                    item = groups.setdefault(entry["key"], entry | {"count": 0, "translated": 0, "finished": 0})
+                    item["count"] += 1
+                    item["translated"] += _status(doc) == "translated"
+                    item["finished"] += bool(progress["finished"])
+            else:
+                matches.append(doc | {"reading": progress})
+        if group:
+            return {"groups": sorted(groups.values(), key=lambda row: (
+                row["key"] == "none", -row["count"], row["name"].casefold(), row["key"]))}
         if sort == "recent":
             matches.sort(key=lambda doc: doc["reading"]["updated_at"] or "", reverse=True)
+        if sort == "series":
+            matches.sort(key=lambda doc: collection_order(doc, index[doc["revision_id"]]))
         return {
-            "items": matches[offset:offset + limit], "offset": offset, "limit": limit,
+            "items": [with_labels(doc, index[doc["revision_id"]]) for doc in matches[offset:offset + limit]],
+            "offset": offset, "limit": limit, "active": active,
+            "sequence": [doc["id"] for doc in matches] if series and series != "none" and sort == "series" else [],
             "total": len(matches), "total_documents": len(documents),
             "creators": [{"id": key, "name": name} for key, name in sorted(names.items())],
             "continue_reading": self.continue_reading(documents, readings),
