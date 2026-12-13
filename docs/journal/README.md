@@ -149,3 +149,5 @@
 - [2026-12-11 · Translation Studio 最终验收](2026-12-11-translation-studio-verification.md) — 独立工作台、审查闭环与数据保留验证。
 
 - [2026-12-13 · 离线书架](2026-12-13-offline-reader.md) — 会话隔离、完整作品缓存和断网续读。
+
+- [2026-12-13 · 分类书架与并行接单](2026-12-13-collections.md) — 跨页分类、Mac 双执行槽与后台启动隔离。
