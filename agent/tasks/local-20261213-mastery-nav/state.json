@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-mastery-nav",
+  "title": "掌握反馈和返回路径",
+  "status": "active",
+  "branch": "feat/studio-mastery-nav",
+  "objective": "跨作品隐藏已掌握内容，优先显示重点，返回上个页面并恢复浏览位置。",
+  "github": {
+    "issue": null,
+    "pull_request": 207
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-mastery-nav",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/21-mastery-navigation.md",
+      "purpose": "跨作品掌握标记、恢复和返回路径",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "学习反馈与返回",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "跨作品隐藏和撤销",
+        "恢复列表筛选、滚动与阅读位置"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "acceptance": [
+      "线上资源完整、私有文章仍需授权、原始库保留"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "288 Python and 80 Node tests passed",
+        "timestamp": "2026-12-13T21:06:39.675902+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T21:06:39.675902+00:00"
+      },
+      {
+        "command": "Mastery and navigation",
+        "status": "passed",
+        "summary": "Two clients against the local HTTP service, offline queues, conflict checks, history restoration, paired study panels and undo.",
+        "timestamp": "2026-12-13T21:06:39.675902+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-mastery-nav-tests",
+    "timestamp": "2026-12-13T21:06:39.675902+00:00",
+    "agent": "codex",
+    "observed_head": "f5a8d39617e21fb24efae0b9df5a11a9d50c8a97",
+    "summary": "Verified global feedback and safe in-app navigation."
+  },
+  "next_task": null
+}
