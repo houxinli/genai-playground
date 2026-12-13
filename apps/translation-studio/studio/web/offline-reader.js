@@ -3,7 +3,7 @@ import {transient} from "./offline-progress.js";
 import {button,h} from "./ui.js";
 export {transient};
 
-const matches = (doc,initial) => doc?.id === initial.id && doc.revision_id === initial.revision_id &&
+export const matches = (doc,initial) => doc?.id === initial.id && doc.revision_id === initial.revision_id &&
   doc.version_id === initial.version_id && doc.segment_count === initial.segment_count;
 
 export function localPage(book, target) {
@@ -29,6 +29,20 @@ export function localSearch(book, query, offset) {
   return {total,items};
 }
 
+export function snapshotURL({id,revision_id,version_id}) {
+  const query = new URLSearchParams({revision_id});
+  if (version_id) query.set("version_id",version_id);
+  return "documents/"+id+"/offline?"+query;
+}
+
+export function validateSnapshot(doc,expected) {
+  if (!matches(doc,expected) || !Array.isArray(doc.segments) || doc.segments.length !== expected.segment_count ||
+      !doc.segments.every((s,i)=>s.index===i && typeof s.source==="string" &&
+        (expected.version_id ? typeof s.text==="string" : s.text===null))) {
+    throw new Error("文章不完整或已更新，请重新打开。");
+  }
+}
+
 export async function cacheBook(books,initial,api) {
   const {id,revision_id,version_id,reading,title,segment_count,title_zh} = initial;
   const previous = await books.get(id);
@@ -36,15 +50,9 @@ export async function cacheBook(books,initial,api) {
     await books.touch(id,reading);
     return previous;
   }
-  const query = new URLSearchParams({revision_id});
-  if (version_id) query.set("version_id",version_id);
   const doc = initial.segments.length === segment_count ? initial :
-    await api("documents/"+id+"/offline?"+query,{timeout:45000});
-  if (!matches(doc,initial) || doc.segments.length !== segment_count ||
-      !doc.segments.every((s,i)=>s.index===i && typeof s.source==="string" &&
-        (version_id ? typeof s.text==="string" : s.text===null))) {
-    throw new Error("文章不完整或已更新，请重新打开。");
-  }
+    await api(snapshotURL(initial),{timeout:45000});
+  validateSnapshot(doc,initial);
   const book = {id,revision_id,version_id,title,title_zh,segment_count,reading,
     creator_name:doc.creator_name || initial.metadata?.creator_name || initial.creator_id,
     segments:doc.segments.map(({index,source,text})=>({index,source,text}))};

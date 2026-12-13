@@ -64,19 +64,30 @@ def register_reader(router: APIRouter, catalog, store):
               reading: Literal["", "unread", "reading", "finished"] = "", favorite: bool = False,
               sort: Literal["updated", "recent", "series"] = "updated",
               group: Literal["", "author", "series", "tag"] = "", author: Search = "", series: Search = "",
-              tag: Search = "", query: TextSearch | None = None):
+              tag: Search = "", manifest: bool = False, query: TextSearch | None = None):
+        if manifest and group:
+            raise ValidationError("请选择具体的作品范围。")
         return catalog.shelf(store.all(), offset=offset, limit=limit, search=query.search if query else search, creator=creator,
                              provider=provider, status=status, reading=reading, favorite=favorite, sort=sort,
-                             group=group, author=author, series=series, tag=tag)
+                             group=group, author=author, series=series, tag=tag, manifest=manifest)
 
     @router.get("/documents/{document_id}/offline")
-    def snapshot(document_id: str, revision_id: ObjectID, version_id: ObjectID | None = None) -> Response:
+    def snapshot(document_id: str, revision_id: ObjectID, version_id: ObjectID | None = None,
+                 with_reading: bool = False) -> Response:
         """Only the latest matching pair may replace a device copy."""
         doc = store.library.get_document(document_id)
         if (doc["revision_id"], doc["version_id"]) != (revision_id, version_id):
             raise ConflictError("原文或译文已变化，请重新打开作品。")
         snapshot = {key: doc[key] for key in ("id", "revision_id", "version_id", "title", "segment_count")}
         snapshot["creator_name"] = doc["metadata"].get("creator_name") or doc["creator_id"]
+        if with_reading:
+            snapshot["reading"] = store.get(doc)
+            title = doc["metadata"].get("title_zh", "")
+            if version_id:
+                version = store.library.get_version(document_id, version_id, with_provenance=False)
+                translated = store.library.translated_metadata(version) or {}
+                title = (translated.get("values") or {}).get("metadata.title") or title
+            snapshot["title_zh"] = title
         snapshot["segments"] = [{k: s[k] for k in ("index", "source", "text")} for s in doc["segments"]]
         payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
         if len(payload) > 8 * 1024 * 1024:

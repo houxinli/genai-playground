@@ -24,7 +24,7 @@ export function makeClient({ token, signal, onUnauthorized, authMode = "token" }
     const credential = authMode === "paperbridge" ? hostedToken() : token;
     const headers = credential ? { Authorization: "Bearer " + credential } : {};
     const request = { method: options.method ?? "GET", headers, credentials: "same-origin",
-      ...(options.keepalive ? {keepalive: true} : {signal}) };
+      ...(options.keepalive ? {keepalive: true} : {signal:signal || options.signal}) };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
       request.body = JSON.stringify(options.body);

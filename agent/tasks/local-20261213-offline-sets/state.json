@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-offline-sets",
+  "title": "离线合集",
+  "status": "complete",
+  "branch": "feat/studio-offline-sets",
+  "objective": "按搜索、作者、标签和系列批量下载，支持中断恢复与管理。",
+  "github": {
+    "issue": null,
+    "pull_request": 204
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-offline-sets",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/17-offline-sets.md",
+      "purpose": "按结果离线、更新与清理",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "离线合集与跨页清单",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "跨页清单和确认下载",
+        "中断续传，共享副本，保留阅读进度"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "275 Python and 68 Node tests passed",
+        "timestamp": "2026-12-13T17:58:20.495046+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T17:58:20.495046+00:00"
+      },
+      {
+        "command": "HTTP + simulated IndexedDB",
+        "status": "passed",
+        "summary": "Downloaded 27 cross-page matches. Reopened store and reused 14 shared books. Read state preserved.",
+        "timestamp": "2026-12-13T17:58:20.495046+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-13T17:58:20.495046+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge bfda49a / Studio b733dff. 29 shell hashes, anonymous 401s. Production manifests for 149 author matches, 408 tag matches, 29 series matches, 36 combined. Verified translated and original snapshots.",
+        "timestamp": "2026-12-13T17:58:20.495046+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-sets-release",
+    "timestamp": "2026-12-13T17:58:20.495046+00:00",
+    "agent": "codex",
+    "observed_head": "0fd8b1fc527b21fbb8df5b4303380029caf61c8c",
+    "summary": "Paperbridge bfda49a / Studio b733dff. 29 shell hashes, anonymous 401s. Production manifests for 149 author matches, 408 tag matches, 29 series matches, 36 combined. Verified translated and original snapshots."
+  },
+  "next_task": null
+}

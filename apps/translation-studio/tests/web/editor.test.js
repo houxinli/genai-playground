@@ -773,3 +773,41 @@ test("author and series browsing combine filters, restore page one and allow cle
   await setImmediate();
   assert.match(urls.at(-1),/offset=40/);
 });
+
+test("library previews all query results and a direct author download excludes page offsets",async t=>{
+  const requested=[];
+  const items=Array.from({length:25},(_,i)=>({id:(i+1).toString(16).padStart(64,"0"),
+    revision_id:revision1,version_id:null,segment_count:1}));
+  const {context}=setup(t,async path=>{
+    const p=new URLSearchParams(path.split("?")[1]);
+    if (p.get("group")==="author") return {groups:[{name:"甲",key:"id1",count:25,translated:0,finished:0}]};
+    if (p.has("manifest")) {
+      requested.push(p);
+      return {items,active:{author:"甲"}};
+    }
+    return shelfPage([work()],20,25);
+  });
+  context.libraryState={filters:{search:"雨"},offset:20};
+  context.selection=new Map();
+  const calls=[];
+  context.device={books:{packs:async()=>[],list:async()=>items.slice(0,5)},shell:Promise.resolve(true),
+    transfers:{subscribe(){},run:async(pack,replace)=>calls.push([pack,replace])}};
+  await showLibrary(context);
+  locateButton(context.root,"离线保存 · 25 篇").click();
+  await setImmediate();
+  assert.match(context.root.textContent,/本机可复用 5 篇，需下载 20 篇/);
+  assert.equal(requested[0].get("search"),"雨");
+  assert.equal(requested[0].has("offset"),false);
+  assert.equal(calls.length,0);
+  locateButton(context.root,"取消").click();
+  locateButton(context.root,"作者").click();
+  await setImmediate();
+  context.root.find(e=>e.attributes["aria-label"]==="离线保存 甲 的 25 篇").click();
+  await setImmediate();
+  assert.equal(requested[1].get("author"),"id1");
+  assert.equal(requested[1].get("search"),"雨");
+  locateButton(context.root,"保存到本机").click();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0].items.length,25);
+  assert.equal(calls[0][1],true);
+});

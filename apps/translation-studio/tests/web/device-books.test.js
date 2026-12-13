@@ -163,3 +163,120 @@ test("quota failure rolls back, invalid and oversized books are refused, clear a
   await assert.rejects(pending);
   assert.deepEqual(await (await openBooks("token", credential)).list(), []);
 });
+
+test("offline sets share encrypted books without consuming recents or pins and reject late writes",async t=>{
+  const {rows,db}=browser(t);
+  const shelf=await openBooks("token",credential);
+  for(let i=0;i<8;i++) await shelf.put(book(i));
+  const items=Array.from({length:30},(_,i)=>({id:book(i+8).id,revision_id,version_id:null,segment_count:1}));
+  const pack={id:"summer",name:"Private search",filters:{search:"private query"},items};
+  await shelf.setPack(pack);
+  for(let i=8;i<38;i++) await shelf.put(book(i),pack.id);
+  assert.equal((await shelf.list()).length,38);
+  const second={...pack,id:"winter",items:items.slice(0,2)};
+  await shelf.setPack(second);
+  await shelf.pin(book(10).id,true);
+  assert.equal((await shelf.list()).length,38);
+  for(const [key,value] of rows) assert.doesNotMatch(key+JSON.stringify(value),/Private search|private query|summer/);
+  shelf.close();
+  const reopened=await openBooks("token",credential);
+  assert.equal((await reopened.packs()).length,2);
+  db.full=true;
+  await assert.rejects(reopened.dropPack(pack.id));
+  db.full=false;
+  assert.equal((await reopened.list()).length,38);
+  await reopened.dropPack(pack.id);
+  assert.equal((await reopened.list()).length,11);
+  await assert.rejects(reopened.put(book(11),pack.id));
+  await reopened.dropPack(second.id);
+  assert.equal((await reopened.list()).length,9);
+  await reopened.clear();
+  assert.equal(rows.size,0);
+  await assert.rejects(reopened.put(book(8),pack.id));
+});
+
+import {createTransfers,planSet,remaining} from "../../studio/web/pack-download.js";
+import {makeClient} from "../../studio/web/client.js";
+
+test("private filter text goes to POST, only allowlisted facets enter the manifest",async t=>{
+  browser(t);
+  const books=await openBooks("token",credential);
+  const {id,segment_count}=book(1);
+  const items=[{id,revision_id,version_id:null,segment_count}];
+  t.mock.method(globalThis,"fetch",async(url,request)=>{
+    const params=new URL(url,location.href).searchParams;
+    assert.equal(params.get("tag"),"star");
+    assert.equal(params.get("manifest"),"true");
+    assert.equal(params.has("offset"),false);
+    assert.equal(params.has("search"),false);
+    assert.equal(request.method,"POST");
+    assert.deepEqual(JSON.parse(request.body),{search:"private query"});
+    return {ok:true,json:async()=>({items,active:{tag:"星"}})};
+  });
+  const filters={search:"private query",tag:"star",offset:40};
+  const first=await planSet(makeClient({token:credential}),books,filters);
+  assert.equal(first.missing,1);
+  assert.match(first.pack.name,/星/);
+  await books.setPack(first.pack);
+  await books.put(book(1),first.pack.id);
+  const next=await planSet(makeClient({token:credential}),books,filters);
+  assert.equal(next.pack.id,first.pack.id);
+  assert.equal(next.missing,0);
+  await assert.rejects(planSet(async()=>({items:[]}),books,filters));
+});
+
+test("two downloads at most, pause, resume, share, and update only a changed translation",async t=>{
+  browser(t);
+  const books=await openBooks("token",credential);
+  const items=Array.from({length:27},(_,n)=>({id:book(n).id,revision_id,version_id:null,segment_count:1}));
+  const pack={id:"one",generation:"one",name:"庭",items};
+  let inFlight=0,max=0,calls=0;
+  const api=async path=>{
+    calls++;
+    inFlight++;
+    max=Math.max(max,inFlight);
+    await new Promise(resolve=>setImmediate(resolve));
+    inFlight--;
+    const id=path.split("/")[1];
+    const version_id=new URL(path,location.href).searchParams.get("version_id");
+    return {...book(parseInt(id,16)),version_id,segments:[{index:0,source:"庭",text:version_id?"庭院":null}]};
+  };
+  const downloads=createTransfers(books,api);
+  downloads.subscribe(s=>{if(s?.done===3&&s.active) downloads.pause();});
+  await downloads.run(pack,true);
+  const saved=(await books.list()).length;
+  assert.ok(saved>=3 && saved<27);
+  assert.equal(max,2);
+  const resumed=createTransfers(books,api);
+  calls=0;
+  await resumed.run((await books.packs())[0]);
+  assert.equal(calls,27-saved);
+  assert.equal(resumed.status.done,27);
+  await resumed.run({...pack,id:"two"},true);
+  assert.equal(calls,27-saved);
+  const updated=structuredClone(pack);
+  updated.generation="new";
+  updated.items[0].version_id="c".repeat(64);
+  await resumed.run(updated,true);
+  assert.equal(calls,28-saved);
+  assert.equal((await books.get(book(0).id)).segments[0].text,"庭院");
+  assert.equal(remaining(updated,await books.list()).length,0);
+  await assert.rejects(books.put(book(0),pack.id,pack.generation));
+});
+
+test("conflicts and interruption do not replace valid text or acknowledge a partial result",async t=>{
+  browser(t);
+  const books=await openBooks("token",credential);
+  await books.put(book(1));
+  const pack={id:"test",items:[1,2,3,4].map(n=>({id:book(n).id,revision_id,version_id:"e".repeat(64),segment_count:1}))};
+  let count=0;
+  const downloads=createTransfers(books,async()=>{
+    if (++count===1) throw {status:409};
+    throw {status:0};
+  });
+  await downloads.run(pack,true);
+  assert.ok(downloads.status.failed>=2);
+  assert.equal(downloads.status.done,0);
+  assert.equal((await books.get(book(1).id)).version_id,null);
+  assert.equal((await books.packs()).length,1);
+});
