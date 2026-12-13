@@ -98,3 +98,31 @@ def test_two_independent_workers_publish_overlapping_jobs(tmp_path, monkeypatch)
         assert list(pool.map(worker.run_once, [tmp_path, tmp_path])) == [0, 0]
     assert all(library.get_summary(doc["id"])["current_version_id"] for doc in works)
     assert all(job["status"] == "succeeded" for job in JobQueue(config.data_dir).list_jobs())
+
+
+def test_offline_manifest_uses_complete_filtered_order_and_snapshot_progress(client):
+    for n in range(25):
+        ingest(client, source_id=str(n), title=f"庭 {n}", metadata={
+            "creator_name": "夏", "tags": "空, 星" if n < 24 else "雨",
+            "series": {"order": n + 1, "title": "風"}, "title_zh": "庭院",
+        })
+    shelf = API + "/shelf"
+    tag = next(g["key"] for g in client.get(shelf+"?group=tag", headers=AUTH).json()["groups"]
+               if g["name"] == "星")
+    params = {"manifest": True, "limit": 2, "offset": 10, "tag": tag, "sort": "series"}
+    assert client.get(shelf, params=params).status_code == 401
+    result = client.post(shelf, params=params, json={"search": "庭 夏"}, headers=AUTH).json()
+    assert len(result["items"]) == 24
+    full = client.get(shelf, params={"tag": tag, "limit": 100, "sort": "series"}, headers=AUTH).json()
+    assert [x["id"] for x in result["items"]] == [x["id"] for x in full["items"]]
+    first = result["items"][0]
+    assert set(first) == {"id", "revision_id", "version_id", "segment_count"}
+    assert first["version_id"] is None
+    path = f"{API}/documents/{first['id']}"
+    assert client.put(path+"/reading", headers=AUTH, json={"revision_id": first["revision_id"], "index": 1,
+                      "fraction": 0.5, "finished": False, "expected_seq": 0}).status_code == 200
+    snap = client.get(path+"/offline", params={"revision_id": first["revision_id"], "with_reading": True},
+                      headers=AUTH).json()
+    assert snap["reading"]["index"] == 1 and snap["title_zh"] == "庭院"
+    assert "metadata" not in snap
+    assert client.post(shelf, params=params, json={"search": "xyz"}, headers=AUTH).json()["items"] == []

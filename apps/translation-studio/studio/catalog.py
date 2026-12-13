@@ -109,7 +109,7 @@ class Catalog:
     def shelf(
         self, readings: dict, *, offset: int = 0, limit: int = 20, search: str = "", creator: str = "",
         provider: str = "", status: str = "", reading: str = "", favorite: bool = False, sort: str = "updated",
-        group: str = "", author: str = "", series: str = "", tag: str = "",
+        group: str = "", author: str = "", series: str = "", tag: str = "", manifest: bool = False,
     ) -> dict:
         """Count before paging. Each directory keeps the other dimensions' active filters."""
         documents, index = self._snapshot()
@@ -158,6 +158,14 @@ class Catalog:
             matches.sort(key=lambda doc: doc["reading"]["updated_at"] or "", reverse=True)
         if sort == "series":
             matches.sort(key=lambda doc: collection_order(doc, index[doc["revision_id"]]))
+        if manifest:
+            if creator and not author:
+                active["author"] = names.get(creator, creator)
+            return {"active": active, "items": [
+                {"id": doc["id"], "revision_id": doc["revision_id"], "segment_count": doc["segment_count"],
+                 "version_id": None if doc["stale"] else doc["current_version_id"]}
+                for doc in matches
+            ]}
         return {
             "items": [with_labels(doc, index[doc["revision_id"]]) for doc in matches[offset:offset + limit]],
             "offset": offset, "limit": limit, "active": active,
