@@ -54,7 +54,11 @@ export function makeClient({ token, signal, onUnauthorized, authMode = "token" }
         const data = await response.json().catch(() => null);
         throw new APIError(errorMessage(data, response.status), response.status);
       }
-      return await (options.binary ? response.blob() : response.json());
+      const result=await (options.binary ? response.blob() : response.json());
+      if (path==="config" && authMode==="paperbridge" && !credential) {
+        options.onDeviceScope?.(response.headers?.get("X-Studio-Offline-Scope"));
+      }
+      return result;
     } catch (error) {
       if (error instanceof APIError || (error.name === "AbortError" && (!timeout || signal?.aborted && !options.keepalive))) throw error;
       throw new APIError(errorMessage(), 0);

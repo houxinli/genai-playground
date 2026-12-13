@@ -15,7 +15,7 @@ def register_shell(app: FastAPI, web_root: Path) -> None:
     for path in sorted(web_root.iterdir()):
         if path.name == "index.html":
             url = "./"
-        elif path.suffix in {".css", ".js"} and path.name != "sw.js":
+        elif path.name in {"reader.webmanifest", "book.svg"} or (path.suffix in {".css", ".js"} and path.name != "sw.js"):
             url = f"assets/{path.name}"
         else:
             continue

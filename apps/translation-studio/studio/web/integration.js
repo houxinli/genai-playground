@@ -1,13 +1,36 @@
 export const PAPERBRIDGE_TOKEN_KEY="paperbridge_session_token";
 export const PAPERBRIDGE_SIGNED_OUT_KEY="paperbridge_novels_signed_out";
-export function hostedToken(storage=globalThis.localStorage) {
- try{return storage?.getItem(PAPERBRIDGE_TOKEN_KEY)||null;}catch{return null;}
+export const DEVICE_SCOPE_KEY="translation-studio.cookie-scope.v1";
+
+export function deviceCredential(storage) {
+  const bearer=hostedToken(storage);
+  if (bearer) return bearer;
+  try {
+    const binding=(storage ?? globalThis.localStorage)?.getItem(DEVICE_SCOPE_KEY);
+    return /^[0-9a-f]{64}$/.test(binding) ? "cookie:"+binding : null;
+  } catch { return null; }
 }
-export function hostedSignedOut(storage=globalThis.localStorage) {
- try{return storage?.getItem(PAPERBRIDGE_SIGNED_OUT_KEY)==="1";}catch{return false;}
+
+export function bindDevice(binding,storage) {
+  if (!/^[0-9a-f]{64}$/.test(binding)) throw new Error("未能验证本机离线会话，请联网后重新连接。");
+  const local=storage ?? globalThis.localStorage;
+  local.setItem(DEVICE_SCOPE_KEY,binding);
+  if (local.getItem(DEVICE_SCOPE_KEY)!==binding) throw new Error("无法保存本机离线会话，请允许站点存储。");
 }
-export function clearHostedToken(signedOut=false,storage=globalThis.localStorage) {
- try{storage?.removeItem(PAPERBRIDGE_TOKEN_KEY);if(signedOut)storage?.setItem(PAPERBRIDGE_SIGNED_OUT_KEY,"1");}catch{}
+
+export function forgetDevice(storage) {
+  try { (storage ?? globalThis.localStorage)?.removeItem(DEVICE_SCOPE_KEY); } catch {}
+}
+
+export function hostedToken(storage) {
+ try{return (storage ?? globalThis.localStorage)?.getItem(PAPERBRIDGE_TOKEN_KEY)||null;}catch{return null;}
+}
+export function hostedSignedOut(storage) {
+ try{return (storage ?? globalThis.localStorage)?.getItem(PAPERBRIDGE_SIGNED_OUT_KEY)==="1";}catch{return false;}
+}
+export function clearHostedToken(signedOut=false,storage) {
+ forgetDevice(storage);
+ try{storage ??= globalThis.localStorage;storage?.removeItem(PAPERBRIDGE_TOKEN_KEY);if(signedOut)storage?.setItem(PAPERBRIDGE_SIGNED_OUT_KEY,"1");}catch{}
 }
 export function loginTarget(hash="") {
  const safe=/^#\/(?:offline|(?:read|library|offline)\/[0-9a-f]{64})$/.test(hash)?hash:"";
