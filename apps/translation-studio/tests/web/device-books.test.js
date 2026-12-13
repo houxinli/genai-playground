@@ -280,3 +280,66 @@ test("conflicts and interruption do not replace valid text or acknowledge a part
   assert.equal((await books.get(book(1).id)).version_id,null);
   assert.equal((await books.packs()).length,1);
 });
+
+test("a cookie-only home screen can save, reopen offline and sign out without Web Locks",async t=>{
+  browser(t);
+  const {deviceCredential,bindDevice,forgetDevice,hostedToken}=await import("../../studio/web/integration.js");
+  const map=new Map();
+  const storage={getItem:key=>map.get(key),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+  delete navigator.locks;
+  assert.equal(hostedToken(storage),null);
+  assert.equal(deviceCredential(storage),null);
+  bindDevice("a".repeat(64),storage);
+  assert.equal(hostedToken(storage),null);
+  const open=()=>openBooks("paperbridge",deviceCredential(storage));
+  const first=await open();
+  await first.put(book(1));
+  first.close();
+  const next=await open();
+  assert.equal((await next.get(book(1).id)).title,book(1).title);
+  bindDevice("b".repeat(64),storage);
+  assert.deepEqual(await (await open()).list(),[]);
+  await next.clear();
+  forgetDevice(storage);
+  assert.equal(deviceCredential(storage),null);
+  await assert.rejects(open());
+});
+
+test("offline explanations exclude notes and survive a translation-only update",async t=>{
+  browser(t);
+  const {studyCopy}=await import("../../studio/web/offline-reader.js");
+  const books=await openBooks("token",credential);
+  const doc=book(1);
+  await books.put(doc);
+  const study=studyCopy({tokens:[{lemma:"忘れる",text:"忘れた",reading:"わすれる",meaning:"忘记",
+    saved:{note:"private note"},exam:{paper:"2025-12",number:18}}]});
+  await books.annotate(doc.id,revision_id,{revision_id,index:0,study});
+  await books.put({...doc,version_id:"d".repeat(64)});
+  const saved=(await books.get(doc.id)).explanations[0];
+  assert.equal(saved.tokens[0].exam.number,18);
+  assert.ok(!JSON.stringify(saved).includes("private note"));
+  const revision="b".repeat(64);
+  await books.put({...doc,revision_id:revision,reading:{...doc.reading,revision_id:revision}});
+  assert.equal((await books.get(doc.id)).explanations,undefined);
+});
+
+test("a home-screen scope from config never becomes a bearer and is forgotten on logout",async t=>{
+  browser(t);
+  const {bindDevice,clearHostedToken,deviceCredential}=await import("../../studio/web/integration.js");
+  const map=new Map();
+  const storage={getItem:key=>map.get(key),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+  const prop=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:storage});
+  t.after(()=>{if(prop)Object.defineProperty(globalThis,"localStorage",prop);else delete globalThis.localStorage;});
+  t.mock.method(globalThis,"fetch",async(path,options)=>{
+    assert.equal(options.headers.Authorization,undefined);
+    assert.equal(options.credentials,"same-origin");
+    return Response.json({ok:true},{headers:{"X-Studio-Offline-Scope":"f".repeat(64)}});
+  });
+  const api=makeClient({authMode:"paperbridge"});
+  await api("config",{onDeviceScope:value=>bindDevice(value)});
+  assert.equal(deviceCredential(),"cookie:"+"f".repeat(64));
+  await api("shelf");
+  clearHostedToken(true);
+  assert.equal(deviceCredential(),null);
+});

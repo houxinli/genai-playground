@@ -21,16 +21,17 @@ async function session(mode, credential) {
 }
 
 export async function openBooks(mode, credential) {
-  if (!mode || typeof credential !== "string" || !credential.trim() ||
-      !globalThis.crypto?.subtle || !globalThis.indexedDB || !globalThis.navigator?.locks) {
-    throw new Error(unavailable);
-  }
+  if (!mode || typeof credential !== "string" || !credential.trim()) throw new Error("本机离线会话缺失，请联网后重试。");
+  if (!globalThis.crypto?.subtle) throw new Error("无法启用加密，请使用 HTTPS 打开工作台。");
+  if (!globalThis.indexedDB) throw new Error("无法使用本机数据库，请允许站点存储。");
   const {scope, key} = await session(mode, credential);
   const packKey = scope + "/sets";
   const opening = indexedDB.open("studio-device-books", 1);
   opening.onupgradeneeded = () => opening.result.createObjectStore("books");
   const db = await request(opening);
-  let closed = false, writing;
+  let closed = false, writing, observed;
+  let tail=Promise.resolve();
+  const locks=globalThis.navigator?.locks;
   function close() {
     closed = true;
     try { writing?.abort(); } catch { /* The transaction already committed. */ }
@@ -51,6 +52,7 @@ export async function openBooks(mode, credential) {
 
   async function read(slot) {
     const packet = await request(db.transaction("books").objectStore("books").get(slot));
+    if (slot===scope) observed=packet?.iv.join(",");
     if (!packet && (slot === scope || slot === packKey)) return [];
     try {
       const params = {name: "AES-GCM", iv: packet.iv, additionalData: encoder.encode(slot)};
@@ -64,23 +66,39 @@ export async function openBooks(mode, credential) {
   // Crypto awaits would auto-commit an IndexedDB transaction. Lock the whole read/modify/write across tabs.
   async function locked(action) {
     check();
-    return navigator.locks.request("studio-books-" + scope, async () => {
+    const run=async()=>{
       check();
       const result = await action();
       check();
       return result;
-    });
+    };
+    if (locks?.request) return locks.request("studio-books-" + scope,run);
+    const task=tail.then(run);
+    tail=task.catch(()=>{});
+    return task;
   }
 
-  async function commit(apply) {
+  async function commit(apply, verify=false) {
     check();
     const tx = writing = db.transaction("books", "readwrite");
     try {
       await new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
         tx.onabort = () => reject(new Error("本机保存失败，请检查可用空间。"));
-        try { apply(tx.objectStore("books")); }
-        catch (error) { tx.abort(); reject(error); }
+        const store=tx.objectStore("books");
+        function write() {
+          try { apply(store); }
+          catch (error) { tx.abort(); reject(error); }
+        }
+        if (!verify || locks?.request) return write();
+        // Without Web Locks, compare the encrypted index nonce inside this write transaction.
+        const latest=store.get(scope);
+        latest.onsuccess=()=>{
+          if (latest.result?.iv.join(",")!==observed) {
+            tx.abort();
+            reject(new Error("另一页已更新书架，请重试。"));
+          } else write();
+        };
       });
     } finally {
       writing = null;
@@ -100,7 +118,7 @@ export async function openBooks(mode, credential) {
       if (body && keep.has(slot)) store.put(body,slot);
       store.put(index,scope);
       if (sets) store.put(sets,packKey);
-    });
+    },true);
   }
 
   function editPacks(id, replacement) {
@@ -158,9 +176,10 @@ export async function openBooks(mode, credential) {
             throw new Error("离线合集已移除或更新。");
           }
         }
-        if (previous?.revision_id===revision_id && !doc.annotations) {
-          const annotations = (await read(previous.slot)).annotations;
-          if (annotations) doc={...doc,annotations};
+        if (previous?.revision_id===revision_id) {
+          const old=await read(previous.slot);
+          if (old.annotations && !doc.annotations) doc={...doc,annotations:old.annotations};
+          if (old.explanations) doc={...doc,explanations:old.explanations};
         }
         const bytes = encoder.encode(JSON.stringify(doc));
         if (bytes.length > 8 * 1024 * 1024) throw new Error("本机保存的单本书籍不能超过 8 MiB。");
@@ -178,8 +197,14 @@ export async function openBooks(mode, credential) {
     annotate: (id, revision, page) => update(id, async row => {
       if (!row || row.revision_id !== revision || page.revision_id !== revision) return;
       const doc = await read(row.slot);
-      doc.annotations ??= {};
-      doc.annotations[page.offset] = page;
+      if (page.study) {
+        if (!Number.isInteger(page.index) || !doc.segments[page.index]) return;
+        doc.explanations ??= {};
+        doc.explanations[page.index] = page.study;
+      } else {
+        doc.annotations ??= {};
+        doc.annotations[page.offset] = page;
+      }
       const bytes = encoder.encode(JSON.stringify(doc));
       if (bytes.length > 8 * 1024 * 1024) return;
       return {row, body: await seal(row.slot, bytes)};

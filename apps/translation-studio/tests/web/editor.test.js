@@ -11,6 +11,7 @@ class Element extends EventTarget {
   constructor(tag) {
     super();
     this.tag = tag;
+    if (tag === "input" || tag === "textarea") this.value = "";
     this.children = [];
     this.attributes = {};
     this.classList = { add() {}, toggle() {} };
@@ -20,6 +21,7 @@ class Element extends EventTarget {
   setAttribute(key, value) {
     this.attributes[key] = String(value);
     if (key === "readonly") this.readOnly = true;
+    if (key === "hidden") this.hidden = true;
   }
 
   removeAttribute(key) { delete this.attributes[key]; }
@@ -822,4 +824,30 @@ test("failed translation links to its own work and preserves a different previou
   assert.ok(context.root.find(e=>e.attributes.href==="#/read/"+revision1));
   assert.ok(context.root.find(e=>e.attributes.href==="#/read/"+workId&&e.textContent==="打开作品"));
   assert.ok(context.root.find(e=>e.attributes.href==="#/read/"+workId&&e.textContent==="阅读"));
+});
+
+test("offline study prioritizes grammar, works without requests and keeps read-only actions",async t=>{
+  const {studyActions,showStudy}=await import("../../studio/web/study.js");
+  const saved=globalThis.window;
+  globalThis.window={};
+  t.after(()=>{globalThis.window=saved;});
+  const {context}=setup(t,async()=>{throw Error("offline request");});
+  const token={text:"断った",lemma:"断る",reading:"ことわる",pos:"动词",meaning:"拒绝",exam:{paper:"2025-12",number:19}};
+  const source="断ったわけではない。";
+  const view=studyActions(context,{offline:true,explanations:{0:{tokens:[token]}}},{index:0,source});
+  locateButton(view,"精读").click();
+  assert.match(view.textContent,/わけではない/);
+  assert.match(view.textContent,/N3 → N2/);
+  assert.match(view.textContent,/断る/);
+  assert.ok(!locateButton(view,"收生词"));
+  assert.match(view.find(n=>n.attributes.href?.includes("vocabulary-19")).attributes.href,/level=N2/);
+  context.signal=new AbortController().signal;
+  context.api=async()=>({items:[{title:"合成",id:workId,source,token,note:"",index:0,document_id:workId}],total:1});
+  await showStudy(context);
+  locateButton(context.root,"开始自测").click();
+  assert.ok(context.root.find(e=>e.tag==="p"&&e.textContent==="〔　　　　〕わけではない。"));
+  const answer=context.root.find(e=>e.attributes.class==="study-answer");
+  assert.ok("hidden" in answer.attributes);
+  locateButton(context.root,"看答案").click();
+  assert.equal(answer.hidden,false);
 });

@@ -13,7 +13,7 @@ dynamic = ["dependencies"]
 studio = "studio.__main__:main"
 
 [tool.setuptools.package-data]
-studio = ["web/*.html", "web/*.css", "web/*.js"]
+studio = ["web/*.html", "web/*.css", "web/*.js", "web/*.webmanifest", "web/*.svg"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

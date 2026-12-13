@@ -1,6 +1,7 @@
 import { startDevice, showOffline } from "./offline.js";
 import { transient } from "./offline-progress.js";
-import { hostedToken, PAPERBRIDGE_TOKEN_KEY, PAPERBRIDGE_SIGNED_OUT_KEY } from "./integration.js";
+import { hostedToken, deviceCredential, bindDevice, forgetDevice, DEVICE_SCOPE_KEY,
+  PAPERBRIDGE_TOKEN_KEY, PAPERBRIDGE_SIGNED_OUT_KEY } from "./integration.js";
 import { makeClient } from "./client.js";
 import { showStudy, studyActions } from "./study.js";
 import { showReader } from "./reader.js";
@@ -40,7 +41,16 @@ let device = null;
 let disconnected = false;
 let session = 0;
 let credential;
-const currentCredential = () => authMode === "paperbridge" ? hostedToken() : token;
+let storageIssue = "";
+const currentCredential = () => authMode === "paperbridge" ? deviceCredential() : token;
+
+async function releaseCookieShelf() {
+  const previous=currentCredential();
+  if (!previous?.startsWith("cookie:")) return;
+  forgetDevice();
+  const old=await startDevice(authMode,previous,null,notify);
+  await old?.signOut().catch(()=>{});
+}
 
 function denied(status) {
   if (status === 401 && authMode === "paperbridge") clearHostedToken();
@@ -51,7 +61,7 @@ async function connect(settings) {
   const ticket = ++session;
   credential = currentCredential();
   const api = makeClient({token,authMode,onUnauthorized:status=>{if(ticket===session)denied(status);}});
-  const opened = await startDevice(authMode,credential,api,notify);
+  const opened = storageIssue ? null : await startDevice(authMode,credential,api,notify,message=>{storageIssue=message;});
   if (ticket !== session || credential !== currentCredential()) {
     opened?.books.close();
     return;
@@ -74,7 +84,7 @@ function checkSession() {
   }
 }
 window.addEventListener("storage",event=>{
-  if (!event.key || [PAPERBRIDGE_TOKEN_KEY,PAPERBRIDGE_SIGNED_OUT_KEY].includes(event.key)) checkSession();
+  if (!event.key || [PAPERBRIDGE_TOKEN_KEY,PAPERBRIDGE_SIGNED_OUT_KEY,DEVICE_SCOPE_KEY].includes(event.key)) checkSession();
 });
 window.addEventListener("pageshow",checkSession);
 window.addEventListener("focus",()=>{
@@ -131,6 +141,8 @@ function logout(message) {
   if (typeof message !== "string") message = "";
   viewController?.abort();
   ++session;
+  if (authMode==="paperbridge" && credential?.startsWith("cookie:") && currentCredential()===credential) forgetDevice();
+  storageIssue="";
   device?.signOut().catch(()=>renderLogin("已退出，本机清理未完成，请清除站点数据。"));
   device = null;
   config = null;
@@ -253,7 +265,7 @@ async function renderRoute() {
   }
   const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
-    device,disconnected,localOnly:page==="offline" || disconnected,
+    device,storageIssue,hosted:authMode==="paperbridge",disconnected,localOnly:page==="offline" || disconnected,
     api: (path,opts)=>api(path,device && /^(dashboard$|shelf\?)/.test(path) ? {timeout:3500,...opts} : opts),
     root: content,
     config,
@@ -322,16 +334,23 @@ try { authMode = await loadIntegration(); } catch(error) {
     brand(),feedback(error.message,"error"),button("重新连接",()=>location.reload()))));
   return;
 }
-if (authMode === "paperbridge" && hostedSignedOut()) renderLogin();
+if (authMode === "paperbridge" && hostedSignedOut()) {await releaseCookieShelf();renderLogin();}
 else if (!token && authMode !== "paperbridge") renderLogin();
 else {
   document.body.replaceChildren(h("main", { class: "login-layout" }, loading()));
   try {
-    const settings = await makeClient({ token, authMode })("config",{timeout:3000});
+    let scope;
+    const settings = await makeClient({ token, authMode })("config",{timeout:5000,onDeviceScope:v=>{scope=v;}});
+    if (authMode==="paperbridge" && !hostedToken()) {
+      if (currentCredential() !== "cookie:"+scope) await releaseCookieShelf();
+      try { bindDevice(scope); }
+      catch (error) { storageIssue=error.name==="Error" ? error.message : "本机存储无法写入，请检查站点存储权限和可用空间。"; }
+    }
     await connect(settings);
   } catch (error) {
     if ([401,403].includes(error.status)) {
-      device = await startDevice(authMode,currentCredential(),null,notify);
+      credential=currentCredential();
+      device = await startDevice(authMode,credential,null,notify);
       denied(error.status);
     } else if (transient(error) && currentCredential()) await connect(null);
     else renderLogin(error.message);

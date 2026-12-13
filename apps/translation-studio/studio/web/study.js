@@ -1,5 +1,7 @@
 import {h, input, button, feedback, select, pageTitle, loading, pager, empty, linkButton} from "./ui.js";
 import {saveJSON} from "./client.js";
+import {preference,remember} from "./reader-options.js";
+import {examURL,focusWords,points,recall} from "./reading-focus.js";
 
 export function studyLink(item) {
   return item.stale ? null : "#/read/" + item.document_id + "/" + item.index + "/" + item.revision_id;
@@ -62,7 +64,77 @@ async function remove(context, card) {
   await context.api("study/"+card.id+"/remove",{method:"POST",body:{expected_seq:card.seq}});
 }
 
+const FOCUS_KEY="translation-studio.study-focus";
+const levels=[["bridge","N3 → N2"],["review","N3 巩固"],["all","全部词条"]];
+const focus=()=>preference(FOCUS_KEY,"bridge");
+function modePicker(update) {
+  const choice=select(levels,focus(),{"aria-label":"精读重点"});
+  choice.addEventListener("change",()=>{remember(FOCUS_KEY,choice.value);update(choice.value);});
+  return choice;
+}
+
+function examLink(token) {
+  const url=examURL(token);
+  if(!url) return null;
+  return h("a",{href:url,class:"exam-link",target:"_blank",rel:"noopener noreferrer",
+    title:"原形出现在词汇题选项中，不代表正确答案或官方词级"},
+    "N2 真题选项 · "+token.exam.paper+" 第 "+token.exam.number+" 题 ↗");
+}
+
+function languagePanel(source,data,line,offline=false) {
+  const body=h("div",{class:"focus-body"});
+  function draw(mode) {
+    const hints=points(source,mode);
+    const {main,rest}=focusWords(data.tokens,mode);
+    const sections=[];
+    if(hints.length) {
+      sections.push(h("h3",{},"句型与语气"));
+      for(const hint of hints) {
+        const before=source.slice(0,hint.start), after=source.slice(hint.start+hint.match.length);
+        const exercise=h("details",{class:"focus-recall"},h("summary",{},"回想接续，再看原句"),
+          h("strong",{lang:"ja"},hint.form),h("p",{lang:"ja"},before,h("mark",{},hint.match),after),
+          h("small",{},hint.contrast));
+        sections.push(h("section",{class:"focus-point"},
+          h("small",{},hint.label+" · "+hint.meaning),h("p",{lang:"ja"},before.slice(-22),"〔　　　〕",after.slice(0,22)),
+          exercise));
+      }
+    }
+    if(main.length) sections.push(h("h3",{},mode==="all"?"全部词条":"本段重点 · "+main.length),
+      h("ul",{class:"study-terms"},main.map(line)));
+    if(rest.length) sections.push(h("details",{class:"focus-more"},
+      h("summary",{},"其余词条 · "+rest.length+" 个"),h("ul",{class:"study-terms"},rest.map(line))));
+    if(!data.tokens.length) sections.push(h("small",{class:"quiet"},offline?
+      "本段还没保存词条。联网打开原文并点一次精读，即可保存本段词条。":"本段暂无可用词条。"));
+    if(!hints.length && !main.length) sections.unshift(h("p",{class:"focus-question"},
+      "先试着说出这句话是谁的视角，再找出表示时态或态度的词。"));
+    if(data.tokens.some(t=>t.exam)) sections.push(h("small",{class:"quiet"},"真题标记表示原形出现在选项里，不代表正确答案或官方词级。"));
+    body.replaceChildren(...sections);
+  }
+  draw(focus());
+  return h("div",{class:"study-focus"},h("div",{class:"study-cap"},h("strong",{},"精读重点"),modePicker(draw)),body,credits(data));
+}
+
+function readOnlyLine(token) {
+  return h("li",{},h("div",{},term(token),h("span",{class:"study-gloss"},token.meaning || "暂无释义"),
+    examLink(token)),listen(token.lemma,"听读 "+token.lemma));
+}
+
+function offlinePanel(doc,segment) {
+  const box=h("section",{class:"study-detail",hidden:true});
+  const toggle=button("精读",()=>{
+    box.hidden=!box.hidden;
+    toggle.setAttribute("aria-expanded",String(!box.hidden));
+    toggle.textContent=box.hidden?"精读":"收起精读";
+    if(box.hidden) return;
+    const data=doc.explanations?.[segment.index] || {tokens:[]};
+    box.replaceChildren(h("div",{class:"study-cap"},"离线精读",listen(segment.source,"听读本段")),
+      languagePanel(segment.source,data,readOnlyLine,true));
+  },"quiet-button study-action",{"aria-expanded":"false","aria-label":"离线精读第 "+(segment.index+1)+" 段"});
+  return h("div",{class:"study-actions"},toggle,box);
+}
+
 export function studyActions(context, doc, segment) {
+  if (doc.offline) return offlinePanel(doc,segment);
   const route="documents/"+doc.id;
   const request={revision_id:doc.revision_id,version_id:doc.version_id,index:segment.index};
   const save = extra => context.api(route+"/study",{method:"POST",body:{...request,...extra}});
@@ -112,7 +184,7 @@ export function studyActions(context, doc, segment) {
       add.setAttribute("aria-label",(token.saved?"移除生词 ":"收藏生词 ")+token.lemma);
     }
     paint();
-    return h("li",{},h("div",{},term(token),h("span",{class:"study-gloss"},token.meaning||"暂无释义")),
+    return h("li",{},h("div",{},term(token),h("span",{class:"study-gloss"},token.meaning||"暂无释义"),token.familiar&&h("small",{class:"quiet"},"已掌握"),examLink(token)),
       h("div",{class:"actions"},listen(token.lemma,"听读 "+token.lemma),add));
   }
   let ready=false;
@@ -124,13 +196,15 @@ export function studyActions(context, doc, segment) {
     const result=h("div",{},loading());
     renderNotes();
     box.replaceChildren(h("div",{class:"study-cap"},h("strong",{},"第 "+(segment.index+1)+" 段 · 精读"),
-      h("div",{class:"actions"},listen(segment.source,"听读本段"),h("a",{href:"#/study"},"学习本"))),notes,result);
+      h("div",{class:"actions"},listen(segment.source,"听读本段"),h("a",{href:"#/study/"+doc.id},"本篇学习本"))),result,
+      h("details",{class:"focus-more"},h("summary",{},"段落笔记"),notes));
     ready=true;
     try{
       const data=await context.api(route+"/lookup?"+new URLSearchParams({revision_id:doc.revision_id,index:segment.index}));
       if(!context.active())return;
-      result.replaceChildren(...[data.tokens.length ? h("ul",{class:"study-terms"},data.tokens.map(tokenLine))
-        : feedback("本段暂无可用词条，仍可保存书签和笔记。"),credits(data)].filter(Boolean));
+      if (data.offline) {
+        result.replaceChildren(languagePanel(segment.source,data,readOnlyLine,true));
+      } else result.replaceChildren(languagePanel(segment.source,data,tokenLine));
     }catch(error){
       if(!context.active())return;
       ready=false;result.replaceChildren(feedback(error.message,"error"));
@@ -141,7 +215,7 @@ export function studyActions(context, doc, segment) {
 
 export async function showStudy(context, documentId) {
   const search=input({type:"search",maxlength:500,placeholder:"搜单词、读音、例句或笔记","aria-label":"搜索学习本"});
-  const kind=select([["","全部内容"],["word","生词"],["bookmark","书签与例句"]],"",{"aria-label":"内容类型"});
+  const kind=select([["","全部内容"],["word","生词"],["n2","N2 真题词条"],["bookmark","书签与例句"]],"",{"aria-label":"内容类型"});
   const state=select([["","全部状态"],["learning","学习中"],["mastered","已掌握"]],"",{"aria-label":"掌握状态"});
   const list=h("div",{class:"study-list"},loading()), count=h("span",{class:"quiet",role:"status"});
   let page=0, generation=0, timer, quiz=false, current=[];
@@ -155,12 +229,20 @@ export async function showStudy(context, documentId) {
     quiz=!quiz; mode.textContent=quiz?"结束自测":"开始自测";
     mode.setAttribute("aria-pressed",String(quiz));render();
   },"primary",{"aria-pressed":"false"});
+  const guidance=h("div",{class:"study-cap focus-guide"},h("span",{},"精读重点"),modePicker(()=>render()),
+    context.hosted && h("div",{class:"actions"},
+      h("a",{href:"/jlpt/?level=N3#drill/weak"},"N3 薄弱项"),h("a",{href:"/jlpt/?level=N2&section=vocabulary#practice"},"N2 词汇"),
+      h("a",{href:"/jlpt/?level=N2&section=grammar#practice"},"N2 语法")));
   context.root.replaceChildren(pageTitle(documentId?"本篇学习本":"学习本","回看日文原句，先回想读音和意思，再揭晓答案。",
       [...(documentId?[linkButton("返回阅读","#/read/"+documentId)]:[]),exportButton,mode]),
-    h("div",{class:"study-filters"},search,kind,state),count,list);
+    guidance,h("div",{class:"study-filters"},search,kind,state),count,list);
   function card(item){
     const link=studyLink(item), target=link ? h("a",{href:link},"回到第 "+(item.index+1)+" 段") : h("span",{},"原文已更新");
+    const prompt=recall(item.source,item.token,focus());
     const answer=h("div",{class:"study-answer",hidden:quiz},
+      quiz && prompt.answer && h("p",{lang:"ja"},item.source),
+      prompt.hint && h("div",{},h("strong",{},prompt.hint.form),h("p",{},prompt.hint.meaning),h("small",{},prompt.hint.contrast)),
+      item.token&&examLink(item.token),
       item.token&&term(item.token),item.token&&h("p",{},item.token.meaning||"暂无释义"),
       h("p",{lang:"zh-Hans"},item.translation||"收藏时暂无译文"),
       item.translation_changed&&h("small",{class:"quiet"},"译文已更新，可回原文查看新版。"),
@@ -184,7 +266,9 @@ export async function showStudy(context, documentId) {
       await remove(context,item); await load(page);
     }),"quiet-button");
     return h("article",{class:"panel study-card"},h("div",{class:"study-cap"},h("small",{},item.title),target),
-      item.token&&h("h2",{lang:"ja"},item.token.text),h("p",{lang:"ja"},item.source),
+      !quiz&&item.token&&h("h2",{lang:"ja"},item.token.text),
+      quiz&&h("strong",{},item.token?"还原词形，回想原形与读音":prompt.answer?"补出句型，说说人物的语气":"试着用中文复述这句"),
+      h("p",{lang:"ja"},quiz?prompt.question:item.source),
       answer,edit,h("div",{class:"actions"},quiz&&reveal,listen(item.word||item.source,"听读例句或生词"),master,
         !quiz&&button("编辑笔记",()=>{edit.hidden=!edit.hidden;if(!edit.hidden)note.focus();},"quiet-button"),!quiz&&del),
       item.mastered && h("small",{class:"quiet"},"已掌握"));

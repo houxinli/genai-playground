@@ -80,3 +80,20 @@ def test_reclaimed_owner_username_cannot_access_original_owner_data():
         return backend(request)
     with TestClient(app(renamed)) as c:
         assert c.get("/api/v1/documents",headers={"Authorization":"Bearer other-session"}).status_code==403
+
+
+def test_home_screen_binding_requires_a_verified_owner_cookie():
+    with TestClient(app()) as client:
+        endpoint = "/api/v1/config"
+        name = "x-studio-offline-scope"
+        headers = {"Cookie": "paperbridge_session=owner"}
+        response = client.get(endpoint, headers=headers)
+        key = response.headers[name]
+        assert len(key) == 64 and "owner" not in key and key not in response.text
+        assert response.headers["cache-control"] == "private, no-store"
+        assert client.get(endpoint, headers=headers).headers[name] == key
+        assert name not in client.get("/api/v1/jobs", headers=headers).headers
+        assert name not in client.get(endpoint, headers={"Authorization":"Bearer owner-session"}).headers
+        assert name not in client.get(endpoint, headers={"Authorization":"Bearer other-session", **headers}).headers
+        assert client.get(endpoint, headers={"Authorization":"Bearer "+key}).status_code == 401
+        assert name not in client.get(endpoint, headers={"Cookie":"paperbridge_session=invalid"}).headers

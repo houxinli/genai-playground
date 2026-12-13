@@ -1,5 +1,6 @@
 """通过现有站点验证会话的独立代理，不加载交易 API。"""
 from __future__ import annotations
+import hmac
 import os
 from dataclasses import dataclass, field
 from typing import Callable
@@ -18,6 +19,7 @@ class GatewaySettings:
     auth_url: str = "http://api:8000/auth/me"
     endpoint: str = "http://translation:8765"
     max_body_bytes: int = 20*1024*1024
+    cookie_name: str = "paperbridge_session"
 
     @classmethod
     def from_env(cls):
@@ -25,6 +27,7 @@ class GatewaySettings:
         config.require_access_token()
         return cls(token=config.access_token, owner=os.environ.get("STUDIO_OWNER_USERNAME","admin"),
                    owner_id=int(os.environ.get("STUDIO_OWNER_USER_ID","2")),
+                   cookie_name=os.environ.get("SESSION_COOKIE_NAME", "paperbridge_session"),
                    auth_url=os.environ.get("STUDIO_AUTH_URL","http://api:8000/auth/me"),
                    endpoint=os.environ.get("STUDIO_SERVICE_URL","http://translation:8765"))
 
@@ -113,6 +116,11 @@ def create_app(settings: GatewaySettings|None=None, *, client_factory: Callable|
             finally: await cleanup()
         allowed={"content-type","content-length","content-disposition","content-encoding","etag"}
         response_headers={k:v for k,v in upstream.headers.items() if k.lower() in allowed}
+        # iOS copies the login cookie into a Home Screen app but not the browser's local storage.
+        if (request.method == "GET" and path == "config" and upstream.status_code == 200
+                and "authorization" not in auth_headers and (cookie := request.cookies.get(settings.cookie_name))):
+            material = f"studio-device-v1\0{settings.owner_id}\0{cookie}".encode()
+            response_headers["X-Studio-Offline-Scope"] = hmac.digest(settings.token.encode(), material, "sha256").hex()
         return StreamingResponse(content(),status_code=upstream.status_code,headers=response_headers,
                                  background=BackgroundTask(cleanup))
     return app

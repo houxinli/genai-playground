@@ -23,7 +23,7 @@ async function install() {
 
 export const shell = Promise.race([install(),new Promise(resolve=>setTimeout(()=>resolve(false),30000))]);
 
-export async function startDevice(mode, credential, api, notify) {
+export async function startDevice(mode, credential, api, notify, onError=()=>{}) {
   try {
     const storage = localStorage;
     const books = await openBooks(mode,credential);
@@ -34,14 +34,18 @@ export async function startDevice(mode, credential, api, notify) {
       try { queue.close(); await books.clear(); }
       finally { books.close(); }
     }};
-  } catch { return null; }
+  } catch (error) {
+    onError(error.name==="Error" ? error.message : "浏览器未能打开本机数据库。请检查站点存储权限和可用空间。");
+    return null;
+  }
 }
 
 export async function showOffline(context, fallback=false) {
   const {device,root,perform}=context;
   const title=pageTitle("离线书架","合集按筛选结果整批保留。另可固定 20 篇，最近阅读自动保留 8 篇。退出登录会清空本机副本。");
   if (!device) {
-    root.replaceChildren(title,feedback("此浏览器或登录方式无法使用本机书架。请允许站点存储，联网后重新登录。"));
+    root.replaceChildren(title,feedback(context.storageIssue || "离线会话尚未就绪，请联网后重试。","error"),
+      button("重新连接",()=>location.reload(),"primary"));
     return;
   }
   const {books,queue,transfers}=device;
@@ -145,6 +149,9 @@ export async function showOffline(context, fallback=false) {
   root.replaceChildren(title);
   if (fallback || context.disconnected) root.append(h("div",{class:"device-controls"},
     "网络暂不可用，正在使用本机书架。",button("重新连接",()=>location.reload())));
+  if (navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches) {
+    root.append(feedback("主屏幕应用有独立的离线书架。浏览器里保存的作品需要在这里重新下载一次。"));
+  }
   root.append(transferStatus(context,true),choices,search,h("div",{class:"device-controls"},count,clear),results,sync);
   queue.onSync(draw,context.signal);
   let last=-1;

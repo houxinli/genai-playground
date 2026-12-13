@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-home-study",
+  "title": "主屏幕应用与精读",
+  "status": "complete",
+  "branch": "fix/studio-home-study",
+  "objective": "支持 Cookie 登录离线书架，并按刚完成 N3 的需求调整精读和学习本。",
+  "github": {
+    "issue": null,
+    "pull_request": 206
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-home-study",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/19-home-screen.md",
+      "purpose": "主屏幕 Cookie 登录和离线缓存",
+      "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/specs/20-study-focus.md",
+      "purpose": "N3 到 N2 的学习重点",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "离线入口与精读",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "仅 Cookie 登录可重开离线书架",
+        "精读、句型与词汇自测"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "286 Python and 75 Node tests passed",
+        "timestamp": "2026-12-13T19:34:37.620095+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T19:34:37.620095+00:00"
+      },
+      {
+        "command": "Offline and study components",
+        "status": "passed",
+        "summary": "Cookie-only storage without Web Locks, isolated scopes, cached explanations, cloze answers and 32 local shell assets verified.",
+        "timestamp": "2026-12-13T19:34:37.620095+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-13T19:34:37.620095+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge 2f418fc, Studio eadd623. Verified 32 asset hashes, cookie-only simulated relaunch and session isolation. Built 1781 links across 32 N2 papers. Two references verified against public questions. No physical iPhone test.",
+        "timestamp": "2026-12-13T19:34:37.620095+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-home-study-release",
+    "timestamp": "2026-12-13T19:34:37.620095+00:00",
+    "agent": "codex",
+    "observed_head": "8467f8a5a8dfaf68ce7927d09920129a009c1083",
+    "summary": "Paperbridge 2f418fc, Studio eadd623. Verified 32 asset hashes, cookie-only simulated relaunch and session isolation. Built 1781 links across 32 N2 papers. Two references verified against public questions. No physical iPhone test."
+  },
+  "next_task": null
+}
