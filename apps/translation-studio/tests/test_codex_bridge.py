@@ -164,3 +164,45 @@ def test_replay_normalizes_indices_and_protects_duplicate_keys(setup):
     assert job(c,"translate",payload,idempotency_key="first").json()["id"] == first.json()["id"]
     duplicate = job(c,"translate",payload,idempotency_key="second")
     assert duplicate.status_code == 409
+
+
+def test_mixed_prompt_history_and_job_links(setup):
+    from studio.codex_bridge import LEGACY_PROMPT
+    from deploy.codex_worker import LEGACY_PROMPT as OLD
+
+    assert LEGACY_PROMPT == OLD
+    s,c,d=setup
+    task=assign(setup)
+    path=f"{API}/documents/{d['id']}/reading"
+    assert c.put(path,headers=AUTH,json={"index":1,"fraction":.4,"expected_seq":0,"finished":False,
+                                         "revision_id":d["revision_id"]}).status_code==200
+    page=c.get(API+"/jobs",headers=AUTH).json()
+    assert page["last_read"]=={"id":d["id"],"title":d["title"],"index":1}
+    assert page["items"][0]["document_title"]==d["title"]
+    assert complete(s,task,pipeline_version="v2",legacy_count=1)["ok"]
+    library=Library(s.data_dir)
+    version=library.get_summary(d["id"])["current_version_id"]
+    p=library.get_version(d["id"],version)["provenance"]
+    assert [p["origins"][keys[0]]["prompt_sha256"] for keys in p["segment_origins"]]==[OLD,"f"*64]
+    assert p["pipeline_version"]=="v1+v2"
+
+
+def test_diagnostic_includes_only_safe_location(setup):
+    s,c,d=setup
+    task=assign(setup)
+    assert rpc(s,"fail",task,code="text",batch=1,start=0,end=1,index=1,diagnostic="private")["ok"]
+    status=c.get(f"{API}/jobs/{task['job_id']}", headers=AUTH).json()
+    assert status["document_title"]==d["title"]
+    assert "第 1 批" in status["error"] and "第 2 段" in status["error"]
+    assert "private" not in status["error"]
+
+
+def test_server_quality_failure_locates_original_paragraph(setup):
+    s,c,d=setup
+    task=assign(setup)
+    rows=[{"index":i,"text":"译文" if i==0 else "抱歉，无法翻译","source":seg["source"]}
+          for i,seg in enumerate(task["segments"])]
+    assert complete(s,task,rows=rows)=={"ok":False,"error":"quality","index":1}
+    status=c.get(f"{API}/jobs/{task['job_id']}",headers=AUTH).json()
+    assert status["status"]=="failed" and "第 2 段" in status["error"]
+    assert Library(s.data_dir).get_summary(d["id"])["current_version_id"] is None

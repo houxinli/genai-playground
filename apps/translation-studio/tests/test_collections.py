@@ -87,8 +87,7 @@ def test_two_independent_workers_publish_overlapping_jobs(tmp_path, monkeypatch)
 
     def execute(_, payload, renew):
         started.wait(timeout=5)
-        return {"rows": [{"index": row["index"], "src_echo": row["source"][:12],
-                          "text": "中文译句" + str(row["index"])} for row in payload["segments"]],
+        return {"translations": {row["key"]: "中文译句" + str(row["index"]) for row in payload["segments"]},
                 "title_zh": "合成作品", "names": []}
 
     monkeypatch.setattr(worker, "_login", lambda directory: "mock")

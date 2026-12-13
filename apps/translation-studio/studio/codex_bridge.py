@@ -16,15 +16,32 @@ from .qa import check_translation
 from .storage import atomic_write_json, digest_json, read_json, require_id, utc_now
 
 LEASE = 180
+LEGACY_PROMPT = "26acb61f8de08896f44c27d2f525a20b6fc88babc3be17e37e5be9173773a867"
 ERRORS = {
     "login": "请在 Mac 上重新登录 Codex 后重试。",
     "alignment": "段落数量、顺序或内容校验未通过，原译文未改动。",
+    "keys": "译文段落标识不完整或不匹配。",
+    "json": "Codex 返回的数据格式不完整。",
+    "duplicate": "Codex 返回了重复的段落标识。",
+    "text": "译文为空或含有非法换行或标记。",
+    "metadata": "标题或译名表格式不正确。",
+    "timeout": "Mac 等待 Codex 返回译文超过 15 分钟。",
     "quota": "Codex 用量暂不可用，请稍后重试。",
     "model": "Codex 未返回完整译文，请检查 Mac 上的 Codex 后重试。",
     "transport": "与本机 Codex 的连接中断，请重试。",
     "invalid": "任务与原文或当前译文不一致，请从作品重新发起。",
     "cancelled": "翻译已停止。",
 }
+
+
+def _failure_message(request: dict, total: int) -> str:
+    message = ERRORS.get(request.get("code"), ERRORS["model"])
+    batch, start, end = (request.get(k) for k in ("batch", "start", "end"))
+    if not (all(type(n) is int for n in (batch, start, end)) and 1 <= batch <= total and 0 <= start <= end < 10**8):
+        return message
+    index = request.get("index")
+    where = str(index + 1) if type(index) is int and start <= index <= end else f"{start + 1}–{end + 1}"
+    return f"第 {batch} 批 · 原文第 {where} 段，{message}已保存的批次可在同一任务重试时复用。"
 
 
 def pairing_status(root: Path) -> dict:
@@ -100,10 +117,12 @@ def _publish(queue: JobQueue, library: Library, job: dict, owner: str, request: 
     for index, row in zip(indices, rows, strict=True):
         segment = bundle["segments"][index]
         if (type(row["index"]) is not int or row["index"] != index or row["source"] != segment["source"]
-                or not isinstance(row["text"], str)
-                or any(flag["severity"] == "error" or flag["code"] == "refusal"
-                       for flag in check_translation(segment["source"], row["text"]))):
+                or not isinstance(row["text"], str)):
             raise ValidationError(ERRORS["alignment"])
+        for flag in check_translation(segment["source"], row["text"]):
+            if flag["severity"] == "error" or flag["code"] == "refusal":
+                queue.fail(job["id"], owner, f"发布校验未通过，原文第 {index + 1} 段。{flag['message']}")
+                return {"ok": False, "error": "quality", "index": index}
         translations[index] = row["text"]
     model = request["model"]
     if model is not None and (not isinstance(model, str) or not model.isprintable() or not 0 < len(model) <= 160):
@@ -111,17 +130,31 @@ def _publish(queue: JobQueue, library: Library, job: dict, owner: str, request: 
     title = None if partial else request.get("title_zh") or None
     prompt_hash = require_id(request["prompt_sha256"])
     pipeline = "translate-skill" if request.get("skill_sha256") else "codex-exec"
-    version = require_id(request["skill_sha256"]) if pipeline == "translate-skill" else "v1"
+    version = require_id(request["skill_sha256"]) if pipeline == "translate-skill" else request.get("pipeline_version", "v1")
+    legacy_count = request.get("legacy_count", 0)
+    if (type(legacy_count) is not int or not 0 <= legacy_count <= len(indices)
+            or (legacy_count and version != "v2") or (pipeline == "codex-exec" and version not in {"v1", "v2"})):
+        raise ValidationError(ERRORS["invalid"])
     now = utc_now()
     origin = {"kind": "harness", "executor": "codex", "model": model, "execution_id": job["id"],
               "bundle_id": payload["bundle_id"], "source_revision": bundle["revision_id"],
               "prompt_sha256": prompt_hash, "glossary_sha256": digest_json(bundle["glossary"]),
               "completed_at": now, "pipeline_id": pipeline, "pipeline_version": version,
               "result_sha256": digest_json(rows)}
-    provenance = derive_provenance(previous.get("provenance") if partial else None, len(translations),
-                                   indices, origin, extra={
-        "origin": "codex", "pipeline_id": pipeline, "pipeline_version": version, "pipeline_status": "recorded",
-        "translation_completed_at": now, "prompt_sha256": prompt_hash, "quality_status": "unreviewed",
+    provenance = previous.get("provenance") if partial else None
+    if legacy_count:
+        prior = dict(origin, pipeline_version="v1", prompt_sha256=LEGACY_PROMPT,
+                     result_sha256=digest_json(rows[:legacy_count]), resumed=True)
+        provenance = derive_provenance(provenance, len(translations), indices[:legacy_count], prior)
+    if legacy_count < len(indices):
+        origin["result_sha256"] = digest_json(rows[legacy_count:])
+        provenance = derive_provenance(provenance, len(translations), indices[legacy_count:], origin)
+    mixed = 0 < legacy_count < len(indices)
+    provenance.update({
+        "origin": "codex", "pipeline_id": pipeline, "pipeline_status": "recorded",
+        "pipeline_version": "v1+v2" if mixed else "v1" if legacy_count else version,
+        "prompt_sha256": None if mixed else LEGACY_PROMPT if legacy_count else prompt_hash,
+        "translation_completed_at": now, "quality_status": "unreviewed",
     })
     if title:
         provenance["metadata_origins"]["metadata.title"] = provenance["segment_origins"][0]
@@ -165,11 +198,11 @@ def dispatch(settings: Settings, request: dict) -> dict:
             count = request["completed"]
             if type(count) is not int or count < job["completed"]:
                 raise ValidationError("段落进度无效。")
-            queue.progress(job_id, owner, count, job["total"], "已完成部分译文，等待全篇校验。")
+            queue.progress(job_id, owner, count, job["total"], f"已校验 {count} / {job['total']} 段，等待全篇发布。")
         elif action == "finish":
             return _publish(queue, library, job, owner, request)
         elif action == "fail":
-            queue.fail(job_id, owner, ERRORS.get(request.get("code"), ERRORS["model"]))
+            queue.fail(job_id, owner, _failure_message(request, job["total"]))
         else:
             raise ValidationError("操作无效。")
         return {"ok": True}
