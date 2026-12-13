@@ -15,8 +15,8 @@ export function h(tag, attributes = {}, ...children) {
 export const icon = (name) => h("span", { class: "icon icon-" + name, "aria-hidden": "true" });
 export const button = (label, onClick, style = "secondary", attributes = {}) =>
   h("button", { type: "button", class: "button " + style, onClick, ...attributes }, label);
-export const linkButton = (label, href, style = "secondary") =>
-  h("a", { href, class: "button " + style }, label);
+export const linkButton = (label, href, style = "secondary", attributes = {}) =>
+  h("a", { href, class: "button " + style, ...attributes }, label);
 export const badge = (label, tone = "neutral") => h("span", { class: "badge " + tone }, label);
 export const cell = (...content) => h("td", {}, content);
 

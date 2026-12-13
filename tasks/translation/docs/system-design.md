@@ -1741,3 +1741,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 [分类书架](../../../apps/translation-studio/docs/specs/15-collections.md) 以原文修订为单位索引作者、系列和标签。两个 [Mac 接单器](../../../apps/translation-studio/docs/specs/16-mac-parallel.md) 以作品为单位共享队列，单篇按原有顺序翻译。
 
 [离线合集](../../../apps/translation-studio/docs/specs/17-offline-sets.md) 复用分类筛选生成完整清单，跨合集共享会话内加密正文，离线下载不改阅读进度。
+
+[翻译恢复与任务回读](../../../apps/translation-studio/docs/specs/18-translation-recovery.md) 使用原文绑定的结构化字段，复用旧断点时保留逐段提示词与版本来源。书架按阅读或更新时间双向排列。

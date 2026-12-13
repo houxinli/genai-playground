@@ -312,10 +312,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         items = [entry.model_dump(exclude_none=True) for entry in glossary.items]
         return glossary_snapshot(library.set_glossary(items, expected_revision_id=glossary.expected_revision_id))
 
+    def linked_job(entry: dict, titles: dict) -> dict:
+        item = _public_job(entry)
+        if item["kind"] == "translate":
+            identity = item["payload"]["document_id"]
+            if identity not in titles:
+                try:
+                    titles[identity] = library.get_summary(identity)["title"]
+                except NotFoundError:
+                    titles[identity] = None
+            item["document_title"] = titles[identity]
+        return item
+
     @router.get("/jobs")
     def jobs(limit: Limit = 100, cursor: str | None = None) -> dict:
         page = queue.job_page(limit, cursor)
-        page["items"] = [_public_job(entry) for entry in page["items"]]
+        titles = {}
+        page["items"] = [linked_job(entry, titles) for entry in page["items"]]
+        page["last_read"] = store.latest()
         return page
 
     @router.post("/jobs", status_code=202)
@@ -324,7 +338,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/jobs/{job_id}")
     def job(job_id: str) -> dict:
-        return _public_job(queue.get(job_id))
+        return linked_job(queue.get(job_id), {})
 
     @router.get("/jobs/{job_id}/events")
     def job_events(job_id: str, offset: Offset = 0, limit: Limit = 100) -> dict:

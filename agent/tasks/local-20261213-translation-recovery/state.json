@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-translation-recovery",
+  "title": "翻译恢复、排序与回读",
+  "status": "complete",
+  "branch": "fix/studio-translation-recovery",
+  "objective": "校验原文绑定、复用旧断点并提供从任务回读和作品双向排序",
+  "github": {
+    "issue": null,
+    "pull_request": 205
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-translation-recovery",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/18-translation-recovery.md",
+      "purpose": "翻译断点恢复、溯源、排序与任务回读",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "翻译恢复和任务导航",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "双向排序和任务回读",
+        "原文绑定，旧批次恢复与逐段溯源"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "283 Python and 69 Node tests passed",
+        "timestamp": "2026-12-13T18:56:45.322716+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T18:56:45.322716+00:00"
+      },
+      {
+        "command": "HTTP + simulated Codex",
+        "status": "passed",
+        "summary": "62 works in six sort orders. Verified all 92 saved segments against frozen source. Four dry runs with simulated model outputs, no publication.",
+        "timestamp": "2026-12-13T18:56:45.322716+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-13T18:56:45.322716+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge e61461e, Studio f32a7c5 and both Mac launch agents. Verified 29 static hashes, 401 access checks, 582 works, 10 reading records and 7 matching job titles.",
+        "timestamp": "2026-12-13T18:56:45.322716+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-recovery-release",
+    "timestamp": "2026-12-13T18:56:45.322716+00:00",
+    "agent": "codex",
+    "observed_head": "477e54119ec771071535a333d831eba75044f61c",
+    "summary": "Paperbridge e61461e, Studio f32a7c5 and both Mac launch agents. Verified 29 static hashes, 401 access checks, 582 works, 10 reading records and 7 matching job titles."
+  },
+  "next_task": null
+}

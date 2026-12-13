@@ -8,7 +8,7 @@ Codex 使用 Mac 上已登录 ChatGPT 的 Codex CLI，只有用户从工作台�
 POST /api/v1/jobs 使用 kind=translate，payload.executor 为 codex 或 api，省略仍为 api。GET /config 增加 codex_paired 和 codex_online。冻结 document_id、revision_id、base_version_id、术语和段落范围，重复提交同一未完成的范围只入队一次。普通 worker 不得领取 Codex 任务。
 
 ## 执行与发布
-本机通过现有受信 SSH 固定命令从 Studio 领取，浏览器和 VPS 均不接收 Codex 登录凭据。只执行固定翻译脚本，作品及术语均为数据，禁用模型 shell、网络搜索、插件和应用工具。按段分批、包含上下文和名字、校验每段序号及源文前缀。无结果、空译、错位或冲突不得发布。暂停时保留已完成批次，租约过期、取消、原文或版本已变均阻止旧写者提交。
+本机通过现有受信 SSH 固定命令从 Studio 领取，浏览器和 VPS 均不接收 Codex 登录凭据。只执行固定翻译脚本，作品及术语均为数据，禁用模型 shell、网络搜索、插件和应用工具。按段分批、包含上下文和名字、按冻结段号与原文摘要核对每段字段，旧断点仍校验源文前缀，见[批次恢复](18-translation-recovery.md)。无结果、空译、错位或冲突不得发布。暂停时保留已完成批次，租约过期、取消、原文或版本已变均阻止旧写者提交。
 来源包含执行器、可核实的模型、运行 ID、规则和输入指纹、完成时间、逐段来源。全篇翻译可带中文标题，局部只替换指定段。保留旧版本及人工编辑。历史任务失败记录不删除。未配置外部 API 也可由当前 Codex 会话使用仓库 translate skill 完成译文并通过上述校验发布。
 
 ## 本机安装

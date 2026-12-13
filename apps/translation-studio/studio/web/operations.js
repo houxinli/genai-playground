@@ -77,8 +77,25 @@ function jobResult(job) {
       result.failures.map((failure) => h("li", {}, failure.source_id + " · " + failure.reason))) : null);
 }
 
+function jobReader(job, compact=false) {
+  if (job?.kind!=="translate" || !/^[0-9a-f]{64}$/.test(job.payload?.document_id) || job.document_title===null) return null;
+  const label=compact ? "阅读" : "打开作品";
+  return linkButton(label,"#/read/"+job.payload.document_id,compact ? "quiet-button job-open" : "secondary",
+    {"aria-label":label+" · "+(job.document_title || "原文")});
+}
+
+function returnLink(previous,server) {
+  const last=previous || server;
+  if (!last) return null;
+  const index=last.id===server?.id ? server.index : null;
+  return h("a",{class:"job-resume",href:(last.offline?"#/offline/":"#/read/")+last.id},
+    h("strong",{},"← 继续阅读"),h("span",{},last.title),
+    Number.isInteger(index) && h("small",{},"第 "+(index+1)+" 段"));
+}
+
 export async function showJobs(context, identity) {
   const content = h("div", { class: "jobs-layout" });
+  const back = h("div",{class:"job-back"},returnLink(context.lastReader));
   const state = h("div", { class: "inline-status", "aria-live": "polite" });
   let fingerprint = "";
   const cursors = context.jobCursors || [null];
@@ -91,7 +108,7 @@ export async function showJobs(context, identity) {
 
   context.root.replaceChildren(
     pageTitle("任务", "查看任务进度、执行记录和结果。", [button("刷新", () => update(true))]),
-    state, content);
+    back, state, content);
   content.replaceChildren(loading());
 
   function planNext() {
@@ -166,13 +183,15 @@ export async function showJobs(context, identity) {
 
   function draw(page, job, events, config) {
     const jobs = page.items;
+    back.replaceChildren(...[returnLink(context.lastReader,page.last_read)].filter(Boolean));
     const queue = jobs.length ? h("ul", { class: "queue-list" },
       jobs.map((item) => h("li", { class: item.id === identity ? "active" : "" },
         h("a", { href: "#/jobs/" + item.id, "aria-current": item.id === identity ? "true" : null },
-          h("div", {}, h("strong", {}, jobName(item)),
-            h("small", { class: "row-meta" }, formatDate(item.created_at) + " · " + shortId(item.id)),
+          h("div", {}, h("strong", {}, item.document_title || jobName(item)),
+            h("small", { class: "row-meta" }, item.document_title && jobName(item)+" · ",
+              formatDate(item.created_at), item.total>0 ? " · "+item.completed+"/"+item.total : " · "+shortId(item.id)),
             waitingForMac(item) && config && macStatus(config)),
-          jobState(item))))) : empty("暂无任务", "在作品库选择作品，即可提交翻译或打包。", linkButton("前往作品库", "#/library"));
+          jobState(item)),jobReader(item,true)))) : empty("暂无任务", "在作品库选择作品，即可提交翻译或打包。", linkButton("前往作品库", "#/library"));
     const controls = job ? h("div", { class: "actions" },
       (job.status === "queued" || job.status === "running") && !job.cancel_requested &&
         button("取消任务", (event) => change("cancel", event)),
@@ -183,14 +202,16 @@ export async function showJobs(context, identity) {
       h("progress", { max: job.total, value: job.completed, "aria-label": "任务进度" }),
       h("span", {}, job.completed + " / " + job.total));
     const details = job && h("div", { class: "stack job-detail" },
-      panel(jobName(job), h("div", { class: "stack" },
+      panel(job.document_title || jobName(job), h("div", { class: "stack" },
+        job.document_title && h("small",{class:"quiet"},jobName(job)),
+        job.status!=="succeeded" && jobReader(job),
         h("div", { class: "actions" }, jobState(job), h("span", { class: "quiet" }, "尝试 " + job.attempt + " 次")),
         waitingForMac(job) && feedback(!config ? "正在排队，暂时无法获取 Mac 状态。"
           : !config.codex_paired ? "Mac 未配对，任务仍在排队。请重新连接 Mac 上的 Codex。"
           : config.codex_online ? "Mac 在线，最多同时翻译两篇不同作品。当前任务正在排队，可以关闭页面。"
             : "Mac 离线，任务将在 Mac 上线后执行。可以关闭页面。"),
         progress,
-        job.progress && h("p", {}, job.progress),
+        !["failed","cancelled"].includes(job.status) && job.progress && h("p", {}, job.progress),
         h("p", { class: "quiet" }, "最后更新 " + formatDate(job.updated_at)),
         job.error && feedback(job.error, "error"),
         jobResult(job)), controls),

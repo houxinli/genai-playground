@@ -81,6 +81,22 @@ class ReadingStore:
         row = db.execute("SELECT * FROM reading WHERE document_id=?", (doc["id"],)).fetchone()
         return reading_for(doc, row)
 
+    def latest(self) -> dict | None:
+        """Resolve the latest reading anchor without scanning the full shelf on every job poll."""
+        with self.db() as db:
+            row = db.execute("""SELECT document_id, revision_id, position FROM reading
+                                WHERE position IS NOT NULL AND updated_at IS NOT NULL
+                                ORDER BY updated_at DESC, document_id LIMIT 1""").fetchone()
+        if not row:
+            return None
+        try:
+            doc = self.library.get_summary(row["document_id"])
+        except NotFoundError:
+            return None
+        if doc["revision_id"] == row["revision_id"]:
+            return {"id": doc["id"], "title": doc["title"], "index": row["index"]}
+        return None
+
     def get(self, doc):
         with self.db() as db:
             return self._get(db, doc)

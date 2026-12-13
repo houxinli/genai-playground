@@ -96,3 +96,18 @@ def test_first_authenticated_request_does_not_reopen_every_summary(library, sour
         result = client.get("/api/v1/shelf", headers={"Authorization":"Bearer fixture"}).json()
         assert len(result["items"]) == 20 and result["total"] == 25
         assert not reads
+
+
+def test_bidirectional_time_sorts_keep_unread_last(library, source):
+    from studio.catalog import Catalog
+    catalog = Catalog(library)
+    docs = [library.ingest(source | {"source_id":str(i)}) for i in range(4)]
+    records = {docs[i]["id"]: {"revision_id":docs[i]["revision_id"],"index":1,
+                               "updated_at":f"2026-11-0{3-i}T00:00:00Z"} for i in range(3)}
+    def ids(sort, **params):
+        return [d["id"] for d in catalog.shelf(records,sort=sort,**params)["items"]]
+    assert ids("updated_asc")==ids("updated")[::-1]
+    assert ids("recent_asc")==[docs[i]["id"] for i in [2,1,0,3]]
+    assert ids("recent")==[d["id"] for d in docs]
+    assert ids("series_desc")==ids("series")[::-1]
+    assert ids("recent_asc",offset=1,limit=1)==[docs[1]["id"]]
