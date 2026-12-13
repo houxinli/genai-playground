@@ -6,6 +6,11 @@ export {transient};
 export const matches = (doc,initial) => doc?.id === initial.id && doc.revision_id === initial.revision_id &&
   doc.version_id === initial.version_id && doc.segment_count === initial.segment_count;
 
+export function studyCopy({tokens,source,source_url,license_url}) {
+  return {source,source_url,license_url,tokens:tokens.map(({text,lemma,reading,meaning,pos,exam,familiar})=>
+    ({text,lemma,reading,meaning,pos,exam,familiar}))};
+}
+
 export function localPage(book, target) {
   const index = target ?? book.reading?.index ?? 0;
   const {offset,limit} = readerWindow(book.segment_count, Math.floor(index / 60));
@@ -130,7 +135,6 @@ export async function openReader(context,id,query) {
     if (!cached) throw new Error("此篇尚未保存到本机，请联网后在作品库打开。");
     initial = localPage(cached,context.targetIndex);
     books.touch(id,cached.reading).catch(()=>{});
-    context.studyActions = null;
   }
   if (!context.active()) return initial;
   const ready = local ? Promise.resolve(cached) : cacheBook(books,initial,api);
@@ -142,6 +146,20 @@ export async function openReader(context,id,query) {
       const saved = await queue.save(id,options.body);
       if (context.active()) context.pendingProgress.hidden = !saved.pending;
       return saved;
+    }
+    if (route.startsWith(path+"/lookup?")) {
+      const index=Number(new URLSearchParams(route.split("?")[1]).get("index"));
+      try {
+        const result=await api(route,{...options,timeout:12000});
+        const study=studyCopy(result);
+        ready.then(()=>books.annotate(id,initial.revision_id,{revision_id:initial.revision_id,index,study})).catch(()=>{});
+        return result;
+      } catch (error) {
+        if (!transient(error)) throw error;
+        const book=await books.get(id);
+        if (book?.revision_id!==initial.revision_id) throw error;
+        return {...book.explanations?.[index],tokens:book.explanations?.[index]?.tokens || [],offline:true};
+      }
     }
     const reading = route.startsWith(path+"/readings?");
     const find = route === path+"/find";
@@ -169,7 +187,6 @@ export async function openReader(context,id,query) {
     }
     if (!local) context.notify("网络不稳定，已切换到本机副本。");
     local = true;
-    context.studyActions = null;
     return {...localPage(book,offset+1),segments:book.segments.slice(offset,offset+Number(params.get("limit")))};
   };
   return initial;

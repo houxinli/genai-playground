@@ -43,3 +43,27 @@
 .passage-hits:empty {display:none;}
 .passage-hits .passage-hit {text-align:start;justify-content:start;white-space:normal;overflow-wrap:anywhere;}
 @media(max-width:400px){.reader-focus .reader-reading-status::after {content:" · 轻点操作";}}
+
+.study-focus { display:grid; gap:.7rem; margin-top:.85rem; }
+.focus-body { display:grid; gap:.7rem; }
+.focus-body .study-terms { margin:0; }
+.focus-body h3 { font-size:.92rem; color:var(--green-dark); }
+.focus-guide { justify-content:start; flex-wrap:wrap; padding:.8rem; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+.focus-guide select,.study-focus select { max-width:100%; width:auto; font-size:16px; }
+.focus-guide .actions { margin-left:auto; }
+.focus-point { padding:.75rem; background:var(--green-bg); border-radius:.7rem; }
+.focus-point > small { font-size:.9rem; color:var(--green-dark); }
+.focus-point p { font-size:1rem; margin:.35rem 0; line-height:1.85; overflow-wrap:anywhere; }
+.focus-point mark { background:#fbe5ac; color:var(--ink); padding:.1em .2em; }
+.focus-recall summary, .focus-more summary { padding:.55rem 0; color:var(--green); cursor:pointer; font-size:.93rem; }
+.focus-recall strong { font-size:1.04rem; }
+.focus-recall small { display:block; line-height:1.7; font-size:.9rem; }
+.focus-question { color:var(--muted); font-size:.94rem; }
+.exam-link { display:inline-block; padding:.4rem .55rem; margin-top:.3rem; font-size:.82rem; color:var(--green-dark); background:#e8f0df; border-radius:.45rem; }
+@media(max-width:730px) {
+ .focus-guide .actions { width:100%; margin:0; justify-content:space-between; }
+ .focus-guide a { padding:.5rem .15rem; }
+ .study-focus .study-terms li { align-items:start; }
+ .study-focus .study-action { padding:.4rem .45rem; min-height:2.6rem; }
+ .study-focus select { max-width:75%; }
+}

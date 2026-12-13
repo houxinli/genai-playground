@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import apsw
 
 from .catalog import reading_for
+from .jlpt import evidence, lookup as lookup_index
 from .errors import ConflictError, NotFoundError, StudioError, ValidationError
 from .storage import _open_directory, file_lock, require_id, utc_now
 
@@ -151,7 +152,20 @@ class ReadingStore:
             rows = db.execute("""SELECT id,word,note,seq FROM cards WHERE document_id=? AND revision_id=?
                                  AND position=? AND word!=''""", (document_id, revision_id, index))
             saved = {r["word"]: r for r in rows}
-        return {**result, "tokens": [token | {"saved": saved.get(token["text"])} for token in result["tokens"]]}
+            familiar = {row["lemma"] for row in db.execute(
+                """SELECT json_extract(snapshot,'$.token.lemma') AS lemma FROM cards
+                   WHERE word!='' GROUP BY lemma HAVING min(mastered)=1"""
+            )}
+        refs = lookup_index(self.root)
+        tokens = []
+        for token in result["tokens"]:
+            word = token | {"saved": saved.get(token["text"])}
+            if token["lemma"] in familiar:
+                word["familiar"] = True
+            if ref := evidence(refs, token["lemma"]):
+                word["exam"] = ref
+            tokens.append(word)
+        return {**result, "tokens": tokens}
 
     def add(self, document_id, *, revision_id, index, version_id, word="", note=""):
         self._check(document_id, revision_id, index)
@@ -198,8 +212,11 @@ class ReadingStore:
         if document_id:
             clauses.append("document_id=?")
             args.append(require_id(document_id))
+        refs = lookup_index(self.root)
         if kind:
             clauses.append("word=''" if kind == "bookmark" else "word!=''")
+        if kind == "n2":
+            clauses.append("n2_match(json_extract(snapshot,'$.token.lemma'))")
         if state:
             clauses.append("mastered=?")
             args.append(int(state == "mastered"))
@@ -210,10 +227,14 @@ class ReadingStore:
             args.append(search.strip())
         sql = " FROM cards WHERE " + " AND ".join(clauses)
         with self.db() as db:
+            if kind == "n2":
+                db.create_scalar_function("n2_match", lambda lemma: int(bool(evidence(refs, lemma))), 1)
             total = db.execute("SELECT count(*) AS n" + sql, args).fetchone()["n"]
             items = [_card(row) for row in db.execute("SELECT *" + sql + " ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",
                                                         (*args, limit, offset))]
         for item in items:
+            if item.get("token") and (ref := evidence(refs, item["token"].get("lemma"))):
+                item["token"]["exam"] = ref
             try:
                 summary = self.library.get_summary(item["document_id"])
                 item["stale"] = summary["revision_id"] != item["revision_id"]

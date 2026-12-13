@@ -133,7 +133,7 @@ def register_reader(router: APIRouter, catalog, store):
     @router.post("/study")
     @router.get("/study")
     def cards(offset: Offset = 0, limit: Annotated[int, Query(ge=1, le=100)] = 20,
-              kind: Literal["", "word", "bookmark"] = "", filter: Literal["", "learning", "mastered"] = "",
+              kind: Literal["", "word", "bookmark", "n2"] = "", filter: Literal["", "learning", "mastered"] = "",
               search: Search = "", document_id: str = "", query: TextSearch | None = None):
         return store.cards(offset, limit, kind, filter, query.search if query else search, document_id)
 
