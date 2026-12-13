@@ -44,12 +44,13 @@ export async function showReader(context, identity) {
   h("div",{class:"reader-hints"},options.progress,instruction,readingStatus),
   syncError,context.pendingProgress,options.panel);
  const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
- const sequence=initial.offline?[]:context.libraryState?.sequence || [];
+ const sequence=(initial.offline?context.device?.sequence:context.libraryState?.sequence) || [];
+ const sequencePath=initial.offline?"#/offline/":"#/read/";
  const at=sequence.indexOf(identity);
- const across=at<0?null:h("nav",{class:"jump-pages","aria-label":"系列阅读"},
-  at>0&&linkButton("上一篇","#/read/"+sequence[at-1]),
-  h("a",{href:"#/library"},"系列筛选 · "+(at+1)+" / "+sequence.length+" 篇"),
-  at+1<sequence.length&&linkButton("下一篇","#/read/"+sequence[at+1]));
+ const across=at<0?null:h("nav",{class:"jump-pages","aria-label":initial.offline?"合集阅读":"系列阅读"},
+  at>0&&linkButton("上一篇",sequencePath+sequence[at-1]),
+  h("a",{href:initial.offline?"#/offline":"#/library"},(initial.offline?"离线合集":"系列筛选")+" · "+(at+1)+" / "+sequence.length+" 篇"),
+  at+1<sequence.length&&linkButton("下一篇",sequencePath+sequence[at+1]));
  const footer=h("div",{class:"reader-end"},linkButton(initial.offline?"返回离线书架":"返回作品库",initial.offline?"#/offline":"#/library","quiet-button"),finish);
  const previous=button("上一页",()=>loadPage(page-1)),next=button("下一页",()=>loadPage(page+1));
  const pagination=h("nav",{class:"reader-pagination","aria-label":"文章分页"},previous,pageLabel,next);

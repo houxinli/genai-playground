@@ -1,4 +1,5 @@
 import {h,button,feedback,input,loading,select} from "./ui.js";
+import {offerPack} from "./pack-controls.js";
 import {providers} from "./state.js";
 
 const labels = {author:"作者",series:"系列",tag:"标签"};
@@ -75,7 +76,15 @@ export function directories(context, filters, panel, change) {
             });
             card.append(h("strong",{},row.name),h("span",{class:"directory-number"},row.count+" 篇"),
               h("small",{},detail && detail+" · ","已译 "+row.translated+" · 读完 "+row.finished));
-            list.append(card);
+            if (context.device?.transfers) {
+              const save=button("离线",()=>{
+                const scope={...filters,[key]:row.key};
+                if (key==="author") delete scope.creator;
+                if (key==="series") scope.sort=row.key==="none"?"updated":"series";
+                offerPack(context,scope);
+              },"quiet-button directory-save",{"aria-label":"离线保存 "+row.name+" 的 "+row.count+" 篇"});
+              list.append(h("div",{class:"directory-choice"},card,save));
+            } else list.append(card);
           }
           shown += 60;
           if (shown<rows.length) {

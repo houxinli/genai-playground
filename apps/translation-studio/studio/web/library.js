@@ -1,3 +1,4 @@
+import { offerPack, transferStatus } from "./pack-controls.js";
 import { directories, workGroups, jumpPages } from "./collections.js";
 import { provenancePanel } from "./provenance-panel.js";
 import { exchangePanel } from "./agent-exchange.js";
@@ -62,8 +63,10 @@ export async function showLibrary(context) {
   let request = 0;
   let timer;
   let page;
+  const saveResults = button("离线保存",()=>offerPack(context,{...filters}),"secondary",{disabled:true});
 
   async function fetchPage(offset) {
+    saveResults.disabled = true;
     const id = ++request;
     const params = new URLSearchParams({ offset, limit: LIBRARY_LIMIT });
     for (const [key, value] of Object.entries(filters)) {
@@ -75,6 +78,8 @@ export async function showLibrary(context) {
       return fetchPage(Math.max(0, Math.ceil(result.total / LIBRARY_LIMIT) - 1) * LIBRARY_LIMIT);
     }
     page = result;
+    saveResults.disabled = !page.total;
+    saveResults.textContent = "离线保存 · "+page.total+" 篇";
     libraryState.offset = page.offset;
     libraryState.sequence = page.sequence || [];
     context.saveShelf?.();
@@ -259,6 +264,7 @@ export async function showLibrary(context) {
       context.saveShelf?.();
       clearTimeout(timer);
       if (name === "search") {
+        saveResults.disabled = true;
         ++request;
         timer = setTimeout(() => refresh(0), 220);
       } else refresh(0);
@@ -274,13 +280,14 @@ export async function showLibrary(context) {
       h("div", { class: "shelf-controls" }, search, field("排序", sort),
         h("label", { class: "checkbox-label" }, favorite, "仅收藏"),
         more),
-      h("div", { class: "library-toolbar" }, count,
+      h("div",{class:"pack-bar"},count,saveResults),
+      h("div", { class: "library-toolbar" },
         h("div", { class: "actions" }, selectionCount, clear, translate, pack)),
       orderHint,tableRegion);
   const directory = directories(context,filters,panel,change);
   root.replaceChildren(
     pageTitle("作品库",null,[linkButton("导入作品","#/imports","primary")]),
-    resume,directory.node,panel);
+    resume,transferStatus(context),directory.node,panel);
   draw();
 }
 

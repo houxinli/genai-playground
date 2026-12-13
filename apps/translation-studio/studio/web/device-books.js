@@ -26,6 +26,7 @@ export async function openBooks(mode, credential) {
     throw new Error(unavailable);
   }
   const {scope, key} = await session(mode, credential);
+  const packKey = scope + "/sets";
   const opening = indexedDB.open("studio-device-books", 1);
   opening.onupgradeneeded = () => opening.result.createObjectStore("books");
   const db = await request(opening);
@@ -50,7 +51,7 @@ export async function openBooks(mode, credential) {
 
   async function read(slot) {
     const packet = await request(db.transaction("books").objectStore("books").get(slot));
-    if (!packet && slot === scope) return [];
+    if (!packet && (slot === scope || slot === packKey)) return [];
     try {
       const params = {name: "AES-GCM", iv: packet.iv, additionalData: encoder.encode(slot)};
       const bytes = await crypto.subtle.decrypt(params, key, packet.data);
@@ -86,29 +87,55 @@ export async function openBooks(mode, credential) {
     }
   }
 
+  async function persist(rows, next, packs, savePacks, body, slot) {
+    const covered = new Set(packs.flatMap(pack=>pack.items.map(item=>item.id)));
+    let recent = 0;
+    const retained = next.filter(item=>item.pinned || covered.has(item.id) ||
+      (item.recent !== false && ++recent <= 8));
+    const index = await seal(scope, encoder.encode(JSON.stringify(retained)));
+    const sets = savePacks && await seal(packKey, encoder.encode(JSON.stringify(packs)));
+    const keep = new Set(retained.map(item=>item.slot));
+    await commit(store=>{
+      for (const item of rows) if (!keep.has(item.slot)) store.delete(item.slot);
+      if (body && keep.has(slot)) store.put(body,slot);
+      store.put(index,scope);
+      if (sets) store.put(sets,packKey);
+    });
+  }
+
+  function editPacks(id, replacement) {
+    return locked(async()=>{
+      const rows = await read(scope);
+      const packs = (await read(packKey)).filter(pack=>pack.id!==id);
+      if (replacement) packs.unshift(replacement);
+      await persist(rows,rows,packs,true);
+    });
+  }
+
   function update(id, edit) {
     return locked(async () => {
       const rows = await read(scope);
       const previous = rows.find(row => row.id === id);
-      const change = await edit(previous, rows);
+      const packs = await read(packKey);
+      const change = await edit(previous, rows, packs);
       if (!change) return;
       const {row, body} = change;
       const next = rows.filter(item => item !== previous);
-      if (row) next.unshift({...row, savedAt: Date.now()});
-      let recent = 0;
-      const retained = next.filter(item => item.pinned || ++recent <= 8);
-      const index = await seal(scope, encoder.encode(JSON.stringify(retained)));
-      const keep = new Set(retained.map(item => item.slot));
-      await commit(store => {
-        for (const item of rows) if (!keep.has(item.slot)) store.delete(item.slot);
-        if (body) store.put(body, row.slot);
-        store.put(index, scope);
-      });
+      if (row) {
+        if (change.background) {
+          if (previous) next.splice(rows.indexOf(previous),0,row);
+          else next.push(row);
+        } else next.unshift({...row, savedAt: Date.now()});
+      }
+      await persist(rows,next,packs,false,body,row?.slot);
     });
   }
 
   return {
     scope, close,
+    packs: () => locked(()=>read(packKey)),
+    setPack: pack => editPacks(pack.id,pack),
+    dropPack: id => editPacks(id,null),
     list: () => locked(async () => (await read(scope)).map(({slot, ...summary}) => summary)),
     get: id => locked(async () => {
       const row = (await read(scope)).find(item => item.id === id);
@@ -116,7 +143,7 @@ export async function openBooks(mode, credential) {
       const doc = await read(row.slot);
       return {...doc, reading: row.reading};
     }),
-    async put(doc) {
+    async put(doc, packId=null, generation=null) {
       const {id, title, segment_count, revision_id, version_id, segments, reading} = doc;
       const title_zh = doc.title_zh || doc.metadata?.title_zh || "";
       const creator_name = doc.creator_name || doc.metadata?.creator_name || doc.creator_id || "";
@@ -124,14 +151,28 @@ export async function openBooks(mode, credential) {
           segments.length !== segment_count || (reading && reading.revision_id !== revision_id)) {
         throw new Error("书籍内容不完整，请重新下载。");
       }
-      const bytes = encoder.encode(JSON.stringify(doc));
-      if (bytes.length > 8 * 1024 * 1024) throw new Error("本机保存的单本书籍不能超过 8 MiB。");
-      return update(id, async previous => {
+      return update(id, async (previous,rows,packs) => {
+        if (packId) {
+          const target = packs.find(p=>p.id===packId && (!generation || p.generation===generation))?.items.find(item=>item.id===id);
+          if (!target || target.revision_id!==revision_id || target.version_id!==version_id) {
+            throw new Error("离线合集已移除或更新。");
+          }
+        }
+        if (previous?.revision_id===revision_id && !doc.annotations) {
+          const annotations = (await read(previous.slot)).annotations;
+          if (annotations) doc={...doc,annotations};
+        }
+        const bytes = encoder.encode(JSON.stringify(doc));
+        if (bytes.length > 8 * 1024 * 1024) throw new Error("本机保存的单本书籍不能超过 8 MiB。");
         const slot = scope + "/" + crypto.randomUUID();
         const preserve = previous?.revision_id === revision_id && previous.reading?.seq >= (reading?.seq ?? -1);
         const row = {slot, id, title, title_zh, creator_name, segment_count, revision_id, version_id,
           reading: preserve ? previous.reading : reading, pinned: previous?.pinned ?? false};
-        return {row, body: await seal(slot, bytes)};
+        if (packId) {
+          row.recent = previous ? previous.recent !== false : false;
+          row.savedAt = previous?.savedAt || Date.now();
+        }
+        return {row, body: await seal(slot, bytes), background:Boolean(packId)};
       });
     },
     annotate: (id, revision, page) => update(id, async row => {
@@ -148,11 +189,11 @@ export async function openBooks(mode, credential) {
       if (pinned && !row.pinned && rows.filter(item => item.pinned).length >= 20) {
         throw new Error("本机最多可固定 20 本书。");
       }
-      return {row: {...row, pinned: Boolean(pinned)}};
+      return {row: {...row, pinned: Boolean(pinned), recent:true}};
     }),
     touch: (id, reading) => update(id, row => {
       if (!row || reading?.revision_id !== row.revision_id || reading.seq < row.reading?.seq) return;
-      return {row: {...row, reading}};
+      return {row: {...row, reading, recent:true}};
     }),
     remove: id => update(id, row => row && {row: null}),
     clear: () => locked(() => commit(store => store.delete(IDBKeyRange.bound(scope, scope + "\uffff")))),
