@@ -61,3 +61,40 @@ test("position survives close, retries on the original sequence and respects clo
   assert.equal(books.last.index,33);
   assert.equal(data.size,0);
 });
+
+import {shelfRows} from "../../studio/web/book-grid.js";
+import {coverArt} from "../../studio/web/book-art.js";
+
+test("older summaries, pending reads and unread works rank by reading only",()=>{
+  const old={id:"o",title:"旧书",savedAt:9999999999999,revision_id:"r",
+    reading:{index:1,seq:5,updated_at:"2026-01-04T11:02:01Z"}};
+  const recent={...old,id:"r",title:"新书",savedAt:1,reading:{...old.reading,updated_at:"2026-02-01T00:00:00Z"}};
+  const unseen={...old,id:"x",title:"未读",pinned:true,reading:{index:null,seq:0}};
+  const list=[unseen,old,recent];
+  assert.deepEqual(shelfRows(list).map(row=>row.id),["r","o","x"]);
+  assert.deepEqual(shelfRows(list,{order:"earliest"}).map(row=>row.id),["o","r","x"]);
+  assert.deepEqual(shelfRows(list,{filter:"pinned"}).map(row=>row.id),["x"]);
+  assert.equal(shelfRows(list,{},id=>id==="o"?{revision_id:"r",expected_seq:5,index:9,readAt:1900000000000}:null)[0].reading.index,9);
+  assert.equal(shelfRows(list,{},()=>({revision_id:"stale",expected_seq:7,readAt:1900000000000}))[0].id,"r");
+  assert.equal(coverArt(old.id).src,coverArt(old.id).src);
+  assert.match(coverArt(old.id).src,/^data:image\/svg\+xml/);
+});
+
+test("replaying a pending progress save uses original reading time and no extra server fields",async()=>{
+  const data=new Map();
+  const storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k),
+    get length(){return data.size;},key:i=>[...data.keys()][i]};
+  let when;
+  const books={scope:"id",touch:async(id,saved,t)=>{when=t;}};
+  const body={revision_id:"r",index:3,expected_seq:1};
+  const q=progressQueue(books,async()=>{throw {status:0};},()=>{},storage);
+  await q.save("x",body);
+  const at=q.pending("x").readAt;
+  assert.ok(at>0);
+  when=0;
+  await progressQueue(books,async(_,options)=>{
+    assert.deepEqual(options.body,body);
+    return {...body,seq:2};
+  },()=>{},storage).drain();
+  assert.equal(when,at);
+});
