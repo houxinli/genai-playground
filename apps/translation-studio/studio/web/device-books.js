@@ -134,6 +134,15 @@ export async function openBooks(mode, credential) {
         return {row, body: await seal(slot, bytes)};
       });
     },
+    annotate: (id, revision, page) => update(id, async row => {
+      if (!row || row.revision_id !== revision || page.revision_id !== revision) return;
+      const doc = await read(row.slot);
+      doc.annotations ??= {};
+      doc.annotations[page.offset] = page;
+      const bytes = encoder.encode(JSON.stringify(doc));
+      if (bytes.length > 8 * 1024 * 1024) return;
+      return {row, body: await seal(row.slot, bytes)};
+    }),
     pin: (id, pinned) => update(id, (row, rows) => {
       if (!row) throw new Error("这本书尚未保存到本机。");
       if (pinned && !row.pinned && rows.filter(item => item.pinned).length >= 20) {

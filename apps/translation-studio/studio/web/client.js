@@ -33,18 +33,34 @@ export function makeClient({ token, signal, onUnauthorized, authMode = "token" }
       }
     }
     let response;
+    let timeout;
+    if (options.timeout) {
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      const parent = request.signal;
+      if (parent?.aborted) stop();
+      parent?.addEventListener("abort", stop, {once:true});
+      request.signal = controller.signal;
+      const timer = setTimeout(stop, options.timeout);
+      timeout = () => {
+        clearTimeout(timer);
+        parent?.removeEventListener("abort", stop);
+      };
+    }
     try {
       response = await fetch("./api/v1/" + path, request);
+      if (!response.ok) {
+        if ([401,403].includes(response.status) && !signal?.aborted) onUnauthorized?.(response.status);
+        const data = await response.json().catch(() => null);
+        throw new APIError(errorMessage(data, response.status), response.status);
+      }
+      return await (options.binary ? response.blob() : response.json());
     } catch (error) {
-      if (error.name === "AbortError") throw error;
-      throw new APIError(errorMessage());
+      if (error instanceof APIError || (error.name === "AbortError" && (!timeout || signal?.aborted && !options.keepalive))) throw error;
+      throw new APIError(errorMessage(), 0);
+    } finally {
+      timeout?.();
     }
-    if (!response.ok) {
-      const data = await response.json().catch(() => null);
-      if (response.status === 401 && !signal?.aborted) onUnauthorized?.();
-      throw new APIError(errorMessage(data, response.status), response.status);
-    }
-    return options.binary ? response.blob() : response.json();
   };
 }
 

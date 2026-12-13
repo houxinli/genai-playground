@@ -30,6 +30,7 @@ from .library import Library
 from .catalog import Catalog
 from .reading_store import ReadingStore
 from .reader_api import register_reader
+from .shell_cache import register_shell
 from .readings import ReadingService
 from .migration import LegacyImporter, parse_txt_source
 from .package_files import open_binary
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(APIBoundary, token=settings.access_token)
     router = APIRouter(prefix="/api/v1", dependencies=[Security(HTTPBearer(auto_error=False))])
 
+    register_shell(app, _WEB)
     register_reader(router, catalog, store)
 
     @app.exception_handler(StudioError)

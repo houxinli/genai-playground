@@ -1,3 +1,6 @@
+import { startDevice, showOffline } from "./offline.js";
+import { transient } from "./offline-progress.js";
+import { hostedToken, PAPERBRIDGE_TOKEN_KEY, PAPERBRIDGE_SIGNED_OUT_KEY } from "./integration.js";
 import { makeClient } from "./client.js";
 import { showStudy, studyActions } from "./study.js";
 import { showReader } from "./reader.js";
@@ -33,6 +36,56 @@ let authMode = "token";
 let token = store.get(TOKEN_KEY) || "";
 let drafts = readDrafts();
 let config = null;
+let device = null;
+let disconnected = false;
+let session = 0;
+let credential;
+const currentCredential = () => authMode === "paperbridge" ? hostedToken() : token;
+
+function denied(status) {
+  if (status === 401 && authMode === "paperbridge") clearHostedToken();
+  logout(status === 403 ? "当前账号没有工作台权限，请切换为所有者账号。" : "会话已失效，请重新登录。");
+}
+
+async function connect(settings) {
+  const ticket = ++session;
+  credential = currentCredential();
+  const api = makeClient({token,authMode,onUnauthorized:status=>{if(ticket===session)denied(status);}});
+  const opened = await startDevice(authMode,credential,api,notify);
+  if (ticket !== session || credential !== currentCredential()) {
+    opened?.books.close();
+    return;
+  }
+  device = opened;
+  disconnected = !settings;
+  config = settings || {};
+  renderShell();
+  const [page,identity] = parseRoute();
+  if (settings && device) {
+    const reader = ["read","offline"].includes(page) && identity;
+    device.queue.drain(null,reader || null);
+  }
+  renderRoute();
+}
+
+function checkSession() {
+  if (authMode === "paperbridge" && config && (hostedSignedOut() || currentCredential() !== credential)) {
+    logout("登录会话已变化，请重新登录。");
+  }
+}
+window.addEventListener("storage",event=>{
+  if (!event.key || [PAPERBRIDGE_TOKEN_KEY,PAPERBRIDGE_SIGNED_OUT_KEY].includes(event.key)) checkSession();
+});
+window.addEventListener("pageshow",checkSession);
+window.addEventListener("focus",()=>{
+  checkSession();
+  if (config && navigator.onLine) device?.queue.drain();
+});
+window.addEventListener("online",async()=>{
+  if (!config) return;
+  await device?.queue.drain();
+  if (disconnected && !/^(read|offline)\//.test(parseRoute().join("/"))) location.reload();
+});
 let viewController;
 let flushReader;
 let navigationSave;
@@ -58,6 +111,7 @@ if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const sections = [
   ["overview", "总览", "overview", showDashboard],
   ["library", "作品库", "library", showLibrary],
+  ["offline", "离线书架", "offline", showOffline],
   ["study", "学习本", "study", showStudy],
   ["jobs", "任务", "jobs", showJobs],
   ["glossary", "术语", "glossary", showGlossary],
@@ -75,6 +129,9 @@ function brand() {
 function logout(message) {
   if (typeof message !== "string") message = "";
   viewController?.abort();
+  ++session;
+  device?.signOut().catch(()=>renderLogin("已退出，本机清理未完成，请清除站点数据。"));
+  device = null;
   config = null;
   token = "";
   drafts = new Drafts();
@@ -107,10 +164,8 @@ function renderLogin(message = "") {
     const settings = await makeClient({ token: candidate })("config");
     secret.value = "";
     token = candidate;
-    config = settings;
     store.set(TOKEN_KEY, token);
-    renderShell();
-    renderRoute();
+    await connect(settings);
   });
   document.title = "登录 · 翻译工作台";
   document.body.replaceChildren(h("main", { class: "login-layout" },
@@ -131,8 +186,19 @@ function renderShell() {
   document.body.replaceChildren(h("div", { class: "app-shell" },
     h("aside", { class: "sidebar" }, brand(), nav,
       h("footer", { class: "sidebar-footer" },
-        h("span", { class: "connected" }, h("span", { class: "dot" }), "会话已连接"),
-        button("退出", async () => { try { await flushReader?.(); if(authMode==="paperbridge")await logoutHosted();logout(); } catch(error){notify(error.message,"error");} }, "quiet-button"))),
+        h("span", { class: "connected" }, h("span", { class: "dot" }), disconnected?"离线阅读":"会话已连接"),
+        button("退出", async () => {
+          await flushReader?.();
+          if (authMode === "paperbridge") {
+            try { await logoutHosted((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(3500)})); }
+            catch {
+              clearHostedToken(true);
+              logout("已退出本机。未能通知服务器，请联网后确认会话。");
+              return;
+            }
+          }
+          logout();
+        }, "quiet-button"))),
     h("div", { class: "workspace" }, content, toast)));
 }
 
@@ -171,7 +237,7 @@ async function renderRoute() {
   const version = ++viewVersion;
   const [page = "overview", identity, subview, versionId, ...extra] = parseRoute();
   const section = sections.find(([key]) => key === (page === "read" ? "library" : page));
-  const isReader = page === "read" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
+  const isReader = (page === "read" || page === "offline") && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || /^\d{1,8}$/.test(subview)) && (!versionId || /^[0-9a-f]{64}$/.test(versionId));
   const isDetail = page === "library" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || (subview === "versions" && /^[0-9a-f]{64}$/.test(versionId ?? "")));
@@ -179,14 +245,13 @@ async function renderRoute() {
   const isJob = page === "jobs" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
   document.title = (section?.[1] || "页面未找到") + " · 翻译工作台";
   for (const item of navItems) {
-    if (item.dataset.section === (isReader ? "library" : page)) item.setAttribute("aria-current", "page");
+    if (item.dataset.section === (page === "read" ? "library" : page)) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }
+  const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
-    api: makeClient({
-      token, authMode, signal: controller.signal,
-      onUnauthorized: () => { if(authMode==="paperbridge")clearHostedToken();logout("会话已失效，请重新登录。"); },
-    }),
+    device,disconnected,localOnly:page==="offline" || disconnected,
+    api: (path,opts)=>api(path,device && /^(dashboard$|shelf\?)/.test(path) ? {timeout:3500,...opts} : opts),
     root: content,
     config,
     drafts,
@@ -221,7 +286,8 @@ async function renderRoute() {
       if (previous === navigationSave) navigationSave = null;
       if (!context.active()) return;
     }
-    if (isReader) await showReader(context, identity);
+    if (disconnected && page !== "offline" && !isReader) await showOffline(context,true);
+    else if (isReader) await showReader(context, identity);
     else if(page==="study"&&/^[0-9a-f]{64}$/.test(identity||"")&&!subview)await showStudy(context,identity);
     else if (isDetail) await showDocument(context, identity, versionId);
     else if (isJob) await showJobs(context, identity);
@@ -231,8 +297,11 @@ async function renderRoute() {
       empty("找不到此页面", "请通过工作台导航继续。", button("返回总览", () => navigate("overview"))));
   } catch (error) {
     if (context.active() && error.name !== "AbortError") {
+      if (device && transient(error) && !identity && ["library","overview"].includes(page)) {
+        return showOffline(context,true);
+      }
       content.replaceChildren(pageTitle(section?.[1] || "工作台"), feedback(error.message, "error"),
-        button("重新加载", renderRoute));
+        button("重新加载", renderRoute), h("a",{href:"#/offline"}," 返回离线书架"));
     }
   }
 }
@@ -249,12 +318,14 @@ else if (!token && authMode !== "paperbridge") renderLogin();
 else {
   document.body.replaceChildren(h("main", { class: "login-layout" }, loading()));
   try {
-    config = await makeClient({ token, authMode })("config");
-    renderShell();
-    renderRoute();
+    const settings = await makeClient({ token, authMode })("config",{timeout:3000});
+    await connect(settings);
   } catch (error) {
-    if (error.status === 401) { if(authMode==="paperbridge")clearHostedToken();logout(error.message); }
-    else renderLogin(error.status===403 ? "当前账号没有工作台权限，请切换为所有者账号。" : error.message);
+    if ([401,403].includes(error.status)) {
+      device = await startDevice(authMode,currentCredential(),null,notify);
+      denied(error.status);
+    } else if (transient(error) && currentCredential()) await connect(null);
+    else renderLogin(error.message);
   }
 }
 

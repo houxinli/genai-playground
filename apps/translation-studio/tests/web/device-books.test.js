@@ -104,6 +104,8 @@ test("progress survives refresh but never crosses revisions", async t => {
   const doc = book(1);
   await shelf.put(doc);
   await shelf.pin(doc.id, true);
+  await shelf.annotate(doc.id,doc.revision_id,{revision_id:doc.revision_id,offset:0,segments:[]});
+  assert.ok((await shelf.get(doc.id)).annotations[0]);
   await shelf.put(book(2));
   const reading = {...doc.reading, seq: 3, fraction: 0.5};
   await shelf.touch(doc.id, reading);
@@ -115,6 +117,8 @@ test("progress survives refresh but never crosses revisions", async t => {
   await shelf.put({...doc, revision_id: next, reading: {...doc.reading, revision_id: next}});
   await shelf.touch(doc.id, reading);
   const [first] = await shelf.list();
+  await shelf.annotate(doc.id,doc.revision_id,{revision_id:doc.revision_id,offset:60});
+  assert.deepEqual((await shelf.get(doc.id)).annotations,doc.annotations);
   assert.equal(first.reading.revision_id, next);
   assert.equal(first.pinned, true);
   assert.ok(first.savedAt > 0);

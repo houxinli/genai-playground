@@ -23,5 +23,5 @@ export function passageSearch(context, doc, jump) {
   const form=h("form",{class:"passage-form"},search,h("button",{type:"submit",class:"button secondary"},"查找"));
   form.addEventListener("submit",event=>{event.preventDefault();find(0);});
   search.addEventListener("input",()=>{++generation;results.replaceChildren();});
-  return h("div",{class:"passage-search"},form,results,h("a",{href:"#/study/"+doc.id},"本篇书签和生词"));
+  return h("div",{class:"passage-search"},form,results,!doc.offline&&h("a",{href:"#/study/"+doc.id},"本篇书签和生词"));
 }
