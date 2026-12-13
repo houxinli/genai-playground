@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 LABEL = "dev.paperbridge.translation-codex"
+SLOTS = (LABEL, LABEL + ".second")
 EXEC_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -34,7 +35,9 @@ def stage(home: Path, worker: Path, ssh: Path):
     spec = {"Label": LABEL, "RunAtLoad": True, "StartInterval": 60, "ProcessType": "Background",
             "ProgramArguments": ["/usr/bin/python3", "-I", str(folder / "codex_worker.py")],
             "EnvironmentVariables": {"PATH": EXEC_PATH}, "WorkingDirectory": str(folder), "Umask": 0o077}
-    _write(plist, plistlib.dumps(spec), 0o600)
+    for label in SLOTS:
+        spec["Label"] = label
+        _write(plist.with_name(label + ".plist"), plistlib.dumps(spec), 0o600)
     return folder, plist
 
 
@@ -46,7 +49,6 @@ def main() -> None:
     if sys.platform != "darwin":
         parser.error("本安装器需在 Mac 上运行。")
     domain = f"gui/{os.getuid()}"
-    service = domain + "/" + LABEL
     folder = Path.home() / "Library/Application Support/PaperbridgeTranslation"
     plist = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
     if not args.remove:
@@ -59,16 +61,23 @@ def main() -> None:
         if login.returncode or b"Logged in using ChatGPT" not in (login.stderr + login.stdout).splitlines():
             parser.error("本机 Codex 需要 ChatGPT 登录。")
         folder, plist = stage(Path.home(), Path(__file__).with_name("codex_worker.py"), args.ssh)
-    if not subprocess.run(["launchctl", "print", service], capture_output=True).returncode:
-        subprocess.run(["launchctl", "bootout", service], check=True)
+    for label in SLOTS:
+        service = domain + "/" + label
+        descriptor = plist.with_name(label + ".plist")
+        loaded = subprocess.run(["launchctl", "print", service], capture_output=True).returncode == 0
+        if args.remove:
+            if loaded:
+                subprocess.run(["launchctl", "bootout", service], check=True)
+            descriptor.unlink(missing_ok=True)
+        elif not loaded:
+            # Existing jobs keep their lease. The next invocation uses the atomically staged script.
+            subprocess.run(["launchctl", "bootstrap", domain, str(descriptor)], check=True)
     if args.remove:
-        plist.unlink(missing_ok=True)
         subprocess.run([str(folder / "vps_ssh.sh"),
                         "cd ~/paperbridge && docker compose exec -T translation python -m studio.codex_bridge"],
                        input=b'{"action":"unpair"}', check=True, timeout=45)
         return
-    subprocess.run(["launchctl", "bootstrap", domain, str(plist)], check=True)
-    print("Codex 翻译接单器已加载。")
+    print("Codex 两个翻译接单器已加载。")
 
 
 if __name__ == "__main__":

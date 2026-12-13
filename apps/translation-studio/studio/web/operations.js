@@ -187,7 +187,7 @@ export async function showJobs(context, identity) {
         h("div", { class: "actions" }, jobState(job), h("span", { class: "quiet" }, "尝试 " + job.attempt + " 次")),
         waitingForMac(job) && feedback(!config ? "正在排队，暂时无法获取 Mac 状态。"
           : !config.codex_paired ? "Mac 未配对，任务仍在排队。请重新连接 Mac 上的 Codex。"
-          : config.codex_online ? "Mac 在线，正在排队等待 Codex 接单。可以关闭页面。"
+          : config.codex_online ? "Mac 在线，最多同时翻译两篇不同作品。当前任务正在排队，可以关闭页面。"
             : "Mac 离线，任务将在 Mac 上线后执行。可以关闭页面。"),
         progress,
         job.progress && h("p", {}, job.progress),

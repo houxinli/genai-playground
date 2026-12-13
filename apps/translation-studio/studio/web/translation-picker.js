@@ -75,7 +75,7 @@ export async function openTranslation(context, { works, indices, retryJob, onBat
   const choices = h("fieldset", { class: "translation-methods", "aria-label": "翻译方式" },
     method("codex", "Codex", macStatus(config), !config.codex_paired,
       !config.codex_paired ? "请先配对已登录 Codex 的 Mac，或选择其他方式。"
-        : "通过 Mac 上已登录的 ChatGPT 账号翻译，确认提交后才会使用 Codex 额度。" +
+        : "通过 Mac 上已登录的 ChatGPT 账号翻译，确认提交后才会使用 Codex 额度。不同作品最多两篇并行，同一篇按顺序翻译。" +
           (config.codex_online ? "提交后可关闭页面。" : "任务将排队等待 Mac 上线，可关闭页面。")),
     method("api", "API", badge(config.llm_configured ? "已配置" : "未配置", config.llm_configured ? "translated" : "neutral"),
       !config.llm_configured, config.llm_configured ? "调用 " + config.model + "，用量由 API 服务商计费。"

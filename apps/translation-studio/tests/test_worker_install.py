@@ -26,6 +26,8 @@ def test_agent_installation_only_copies_pinned_files(tmp_path):
     assert {p.name for p in folder.iterdir()} == {"codex_worker.py", "vps_ssh.sh"}
     descriptor = plistlib.loads(plist.read_bytes())
     assert descriptor["ProgramArguments"] == ["/usr/bin/python3", "-I", str(folder / worker.name)]
+    second = plistlib.loads(plist.with_name(installer.LABEL + ".second.plist").read_bytes())
+    assert second == dict(descriptor, Label=installer.LABEL + ".second")
     assert descriptor["StartInterval"] == 60
     assert set(descriptor["EnvironmentVariables"]) == {"PATH"}
     assert folder.stat().st_mode & 0o777 == 0o700

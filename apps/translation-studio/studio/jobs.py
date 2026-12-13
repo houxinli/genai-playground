@@ -202,10 +202,19 @@ class JobQueue:
                 else:
                     self._release(db, row["id"], "queued")
                     db.execute("UPDATE jobs SET losses=losses+1 WHERE id=?", (row["id"],))
+            # Separate SSH workers can overlap. Reserve each document under this same write lock.
+            active = list(db.execute(
+                """SELECT json_extract(payload,'$.document_id') AS doc FROM jobs
+                   WHERE status='running' AND kind='translate' AND json_extract(payload,'$.executor')='codex'"""
+            )) if codex else []
+            if len(active) >= 2:
+                return None
+            busy = active[0]["doc"] if active else None
             row = db.execute(
                 """SELECT id FROM jobs WHERE status='queued'
                    AND (kind='translate' AND coalesce(json_extract(payload,'$.executor'),'api')='codex')=?
-                   ORDER BY created_at,id LIMIT 1""", (int(codex),)
+                   AND (? IS NULL OR json_extract(payload,'$.document_id') IS NOT ?)
+                   ORDER BY created_at,id LIMIT 1""", (int(codex), busy, busy)
             ).fetchone()
             if not row:
                 return None
