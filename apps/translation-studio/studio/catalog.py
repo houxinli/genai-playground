@@ -154,10 +154,13 @@ class Catalog:
         if group:
             return {"groups": sorted(groups.values(), key=lambda row: (
                 row["key"] == "none", -row["count"], row["name"].casefold(), row["key"]))}
-        if sort == "recent":
-            matches.sort(key=lambda doc: doc["reading"]["updated_at"] or "", reverse=True)
-        if sort == "series":
-            matches.sort(key=lambda doc: collection_order(doc, index[doc["revision_id"]]))
+        if sort in ("recent", "recent_asc"):
+            matches.sort(key=lambda doc: (doc["reading"]["updated_at"] or "", doc["id"]), reverse=sort == "recent")
+            matches.sort(key=lambda doc: not doc["reading"]["updated_at"])
+        elif sort == "updated_asc":
+            matches.reverse()
+        elif sort in ("series", "series_desc"):
+            matches.sort(key=lambda doc: collection_order(doc, index[doc["revision_id"]]), reverse=sort == "series_desc")
         if manifest:
             if creator and not author:
                 active["author"] = names.get(creator, creator)
@@ -169,7 +172,7 @@ class Catalog:
         return {
             "items": [with_labels(doc, index[doc["revision_id"]]) for doc in matches[offset:offset + limit]],
             "offset": offset, "limit": limit, "active": active,
-            "sequence": [doc["id"] for doc in matches] if series and series != "none" and sort == "series" else [],
+            "sequence": [doc["id"] for doc in matches] if series and series != "none" and sort in ("series", "series_desc") else [],
             "total": len(matches), "total_documents": len(documents),
             "creators": [{"id": key, "name": name} for key, name in sorted(names.items())],
             "continue_reading": self.continue_reading(documents, readings),

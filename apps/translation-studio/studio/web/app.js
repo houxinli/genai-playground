@@ -88,6 +88,7 @@ window.addEventListener("online",async()=>{
 });
 let viewController;
 let flushReader;
+let lastReader = null;
 let navigationSave;
 let viewVersion = 0;
 let toast = null;
@@ -142,6 +143,7 @@ function logout(message) {
   libraryState.offset = 0;
   libraryState.sequence = [];
   window.clearTimeout(toastTimer);
+  lastReader = null;
   store.clear(SHELF_KEY);
   store.clear(TOKEN_KEY);
   store.clear(DRAFTS_KEY);
@@ -261,7 +263,13 @@ async function renderRoute() {
     saveShelf: () => store.set(SHELF_KEY, JSON.stringify({filters: libraryState.filters, offset: libraryState.offset})),
     targetRevision: isReader ? versionId : null,
     targetIndex: isReader && subview ? Number(subview) : null,
-    registerReader: flush => { if (!controller.signal.aborted) flushReader = flush; },
+    lastReader,
+    registerReader(flush,work) {
+      if (!controller.signal.aborted) {
+        flushReader=flush;
+        lastReader={id:work.id,title:work.title,offline:work.offline};
+      }
+    },
     studyActions: (doc, segment) => studyActions(context, doc, segment),
     jobCursors,
     active: () => !controller.signal.aborted && viewVersion === version,

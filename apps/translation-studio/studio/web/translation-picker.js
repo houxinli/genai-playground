@@ -84,6 +84,8 @@ export async function openTranslation(context, { works, indices, retryJob, onBat
       indices ? "JSON 任务包仅支持全文，单段可在审校页手动编辑。"
         : "下载 JSON 任务包，交给外部 Agent 或翻译技能（Skill）处理，再导入结果。"));
   content.replaceChildren(h("p", { class: "quiet translation-scope" }, scopeLabel(works, indices)),
+    ...[retryJob?.payload?.executor==="codex" && retryJob.completed>0 &&
+      feedback("此前完成 "+retryJob.completed+" 段。重试 Codex 时会校验并复用本机保留的批次。")].filter(Boolean),
     ...[works.some(work => work.current_version_id) && h("p", {class:"quiet"}, "重译成功后会切换到新版本，旧译文仍可在审校页查看。")].filter(Boolean),
     choices, manual, submit, status);
 

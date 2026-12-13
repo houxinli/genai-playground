@@ -62,7 +62,7 @@ def register_reader(router: APIRouter, catalog, store):
               creator: Search = "", provider: Literal["", "local", "pixiv", "fanbox"] = "",
               status: Literal["", "translated", "untranslated", "stale"] = "",
               reading: Literal["", "unread", "reading", "finished"] = "", favorite: bool = False,
-              sort: Literal["updated", "recent", "series"] = "updated",
+              sort: Literal["updated", "updated_asc", "recent", "recent_asc", "series", "series_desc"] = "updated",
               group: Literal["", "author", "series", "tag"] = "", author: Search = "", series: Search = "",
               tag: Search = "", manifest: bool = False, query: TextSearch | None = None):
         if manifest and group:

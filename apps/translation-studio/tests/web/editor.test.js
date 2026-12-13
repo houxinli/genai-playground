@@ -811,3 +811,15 @@ test("library previews all query results and a direct author download excludes p
   assert.equal(calls[0][0].items.length,25);
   assert.equal(calls[0][1],true);
 });
+
+test("failed translation links to its own work and preserves a different previous reader",async t=>{
+  const job={id:version1,kind:"translate",status:"failed",document_title:"雨の街",payload:{executor:"codex",document_id:workId}};
+  const context=translationJob(t,job,[]);
+  context.lastReader={id:revision1,title:"前の小説"};
+  await showJobs(context,job.id);
+  assert.match(context.root.textContent,/雨の街/);
+  assert.match(context.root.textContent,/前の小説/);
+  assert.ok(context.root.find(e=>e.attributes.href==="#/read/"+revision1));
+  assert.ok(context.root.find(e=>e.attributes.href==="#/read/"+workId&&e.textContent==="打开作品"));
+  assert.ok(context.root.find(e=>e.attributes.href==="#/read/"+workId&&e.textContent==="阅读"));
+});

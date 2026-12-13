@@ -37,7 +37,7 @@ export async function showReader(context, identity) {
  if(initial.reading)options.panel.append(passageSearch(context, initial, i=>loadPage(Math.floor(i/60),i)));
  const syncError=h("span",{class:"reader-sync-error",role:"alert",hidden:true});
  const progress=readingProgress(context,initial,message=>{syncError.hidden=!message;syncError.textContent=message;});
- context.registerReader?.(()=>progress.flush(true));
+ context.registerReader?.(()=>progress.flush(true),initial);
  const toolbar=h("div",{class:"reader-toolbar"},
   h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
   options.trigger,options.focusToggle,
