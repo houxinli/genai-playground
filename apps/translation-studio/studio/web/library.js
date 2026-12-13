@@ -298,6 +298,7 @@ export async function showLibrary(context) {
     pageTitle("作品库",null,[linkButton("导入作品","#/imports","primary")]),
     resume,transferStatus(context),directory.node,panel);
   draw();
+  await directory.restore();
 }
 
 function producerLabel(version) {
@@ -421,9 +422,10 @@ function segmentCard(context, doc, segment, historical, refresh, rerender, pendi
 
 export async function showDocument(context, documentId, versionId) {
   const { root } = context;
-  let offset = 0;
-  let versionOffset = 0;
-  let qaOnly = false;
+  const view=context.view || {};
+  let offset = view.offset || 0;
+  let versionOffset = view.versionOffset || 0;
+  let qaOnly = view.qaOnly || false;
   let doc;
   let requestNumber = 0;
   const pendingSegments = new Set();
@@ -439,6 +441,7 @@ export async function showDocument(context, documentId, versionId) {
       offset = Math.max(0, Math.floor((doc.segments_total - 1) / DETAIL_LIMIT) * DETAIL_LIMIT);
       return refresh(focusIndex, focusPanel);
     }
+    Object.assign(view,{offset,versionOffset,qaOnly});
     render(focusIndex);
     if (focusPanel) root.querySelector(focusPanel)?.focus();
   }

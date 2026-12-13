@@ -20,7 +20,7 @@ export async function showReader(context, identity) {
  const pin=initial.version_id,revision=initial.revision_id,pages=new ReadingPages(revision),taps=new TouchTap();
  const total=initial.segments_total,index=target??initial.reading?.index??0;
  if(index<0||index>=total)throw new Error("找不到此段，请从作品库重新打开。");
- let position={index,fraction:target==null?initial.reading?.fraction||0:0,finished:initial.reading?.finished||false};
+ let position={index,fraction:target==null?initial.reading?.fraction||0:context.view?.anchor?.fraction||0,finished:initial.reading?.finished||false};
  let doc=initial,page=Math.floor(index/60),mode=readingMode(preference(PREF,"ja"),Boolean(pin)),busy=false,opened=null;
  let readingsOn=preference(RUBY_PREF,"on")!=="off",pageReadings=null,pending=null,readingsMessage="";
  const views=new Map();
@@ -41,6 +41,7 @@ export async function showReader(context, identity) {
  const toolbar=h("div",{class:"reader-toolbar"},
   h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
   options.trigger,options.focusToggle,
+  context.back&&button("← 返回",context.back,"quiet-button focus-back"),
   h("div",{class:"reader-hints"},options.progress,instruction,readingStatus),
   syncError,context.pendingProgress,options.panel);
  const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
@@ -73,6 +74,7 @@ export async function showReader(context, identity) {
   else if(reading&&element)window.scrollBy(0,element.getBoundingClientRect().top-top);
  }
  function record(immediate=false){
+  if (context.view) context.view.anchor={index:position.index,fraction:position.fraction,revision};
   options.display(position);
   finish.textContent=position.finished?"从头重读":"标记读完";
   if(!document.hidden){started=true;progress.update(position,immediate);}else started=false;
@@ -253,7 +255,11 @@ export async function showReader(context, identity) {
  draw();
  if(initial.reading){
   if(target!=null||index>0||position.fraction>0)align(position);
-  if(target!=null&&globalThis.history?.replaceState)history.replaceState(null,"","#/read/"+identity);
+  if(target!=null) {
+   const hash=(context.localOnly?"#/offline/":"#/read/")+identity;
+   if(context.cleanRoute)context.cleanRoute(hash);
+   else if(globalThis.history?.replaceState)history.replaceState(history.state,"",hash);
+  }
   window.addEventListener("scroll",onScroll,{passive:true});
   window.addEventListener("pagehide",progress.flush);
   window.addEventListener("online",progress.flush);

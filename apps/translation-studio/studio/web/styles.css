@@ -700,3 +700,30 @@ strong { font-weight: 700; }
   .job-resume span { grid-column:1/-1; grid-row:2; font-size:.9rem; }
   .queue-list > li > a:first-child { flex-wrap:wrap; }
 }
+
+.shell-head { display:grid; gap:.95rem; min-width:0; }
+.shell-head .shell-back {
+  justify-self:start; min-height:2.7rem; border:1px solid #79a38d;
+  border-radius:.6rem; color:var(--surface); background:#285641;
+  padding:.48rem .8rem; white-space:nowrap; font-size:.93rem;
+}
+.shell-head .shell-back:hover { background:#35634d; }
+.shell-head .brand { min-width:0; }
+.reader-shell:not(.reader-focus) .focus-back { display:none; }
+.reader-focus .button.focus-back { display:inline-flex; min-height:2.7rem; padding-inline:.55rem; }
+.undo-row { display:flex; align-items:center; justify-content:space-between; gap:.7rem; padding:.6rem .75rem; }
+.undo-row > span { overflow-wrap:anywhere; }
+.undo-row .button { flex-shrink:0; }
+.toast-slot { bottom:calc(1.15rem + env(safe-area-inset-bottom)); }
+@media(max-width:730px) {
+  .shell-head { display:flex; align-items:center; gap:.55rem; }
+  .shell-head .shell-back { font-size:.86rem; padding-inline:.55rem; }
+  .shell-head:has(.shell-back:not([hidden])) .brand-mark {display:none;}
+  .shell-head:has(.shell-back:not([hidden])) .brand small {font-size:0;}
+  .shell-head:has(.shell-back:not([hidden])) .legacy-reading-link {font-size:.68rem; letter-spacing:0;}
+  .sidebar:has(.shell-back:not([hidden])) {column-gap:.35rem;}
+}
+@media(max-width:388px) {
+  .sidebar:has(.shell-back:not([hidden])) .connected {font-size:0;gap:0;}
+  .sidebar:has(.shell-back:not([hidden])) .sidebar-footer {gap:.18rem;}
+}
