@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { openBooks } from "../../studio/web/device-books.js";
+
+const credential = "opaque-test-credential";
+const revision_id = "a".repeat(64);
+const book = n => ({
+  id: n.toString(16).padStart(64, "0"), revision_id, version_id: null,
+  title: "Private novel", title_zh: "标题", creator_name: "Author", segment_count: 1,
+  reading: {revision_id, seq: 2, index: 0, fraction: 0},
+  segments: [{index: 0, source: "本文"}], annotations: {0: ["ほんぶん"]},
+});
+
+function browser(t) {
+  const rows = new Map();
+  const db = {
+    close() {},
+    transaction() {
+      const pending = new Map(rows);
+      const tx = {
+        objectStore: () => ({
+          get(key) {
+            const request = {result: structuredClone(rows.get(key))};
+            queueMicrotask(() => request.onsuccess());
+            return request;
+          },
+          put(value, key) { pending.set(key, structuredClone(value)); },
+          delete(key) {
+            if (typeof key === "string") pending.delete(key);
+            else for (const id of pending.keys()) if (id >= key.lower && id <= key.upper) pending.delete(id);
+          },
+        }),
+        abort() { tx.aborted = true; },
+      };
+      setImmediate(() => {
+        if (tx.aborted || db.full) return tx.onabort?.();
+        if (tx.oncomplete) {
+          rows.clear();
+          for (const [key, value] of pending) rows.set(key, value);
+          tx.oncomplete();
+        }
+      });
+      return tx;
+    },
+  };
+  let tail = Promise.resolve();
+  const locks = {request(name, fn) {
+    const p = tail.then(fn);
+    tail = p.catch(() => {});
+    return p;
+  }};
+  const indexedDB = {open() {
+    const request = {result: db};
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  }};
+  for (const [name, value] of Object.entries({
+    location: new URL("https://example.test/translation/"), navigator: {locks}, indexedDB,
+    IDBKeyRange: {bound: (lower, upper) => ({lower, upper})},
+  })) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {configurable: true, value});
+    t.after(() => old ? Object.defineProperty(globalThis, name, old) : delete globalThis[name]);
+  }
+  return {rows, db};
+}
+
+test("only the same session can reopen a book, with independently encrypted list and text", async t => {
+  const {rows} = browser(t);
+  await assert.rejects(openBooks("token", " "));
+  const shelf = await openBooks("token", credential);
+  assert.match(shelf.scope, /^[a-f0-9]{64}$/);
+  const doc = book(1);
+  await shelf.put(doc);
+  shelf.close();
+  await assert.rejects(shelf.get(doc.id));
+  const again = await openBooks("token", credential);
+  assert.equal(again.scope, shelf.scope);
+  assert.deepEqual(await again.get(doc.id), doc);
+  assert.equal(rows.size, 2);
+  for (const [key, packet] of rows) {
+    assert.doesNotMatch(key + JSON.stringify(packet), /opaque-test-credential|Private novel|本文/);
+  }
+  for (const other of [await openBooks("token", "other"), await openBooks("paperbridge", credential)]) {
+    assert.notEqual(other.scope, shelf.scope);
+    assert.equal(await other.get(doc.id), null);
+    await other.put(doc);
+    await other.clear();
+  }
+  location.pathname = "/other/";
+  assert.notEqual((await openBooks("token", credential)).scope, shelf.scope);
+  for (const [key, packet] of rows) {
+    if (key !== shelf.scope) new Uint8Array(packet.data)[0] ^= 1;
+  }
+  assert.equal((await again.list())[0].title, doc.title);
+  await assert.rejects(again.get(doc.id));
+  await again.clear();
+  assert.equal(rows.size, 0);
+});
+
+test("progress survives refresh but never crosses revisions", async t => {
+  browser(t);
+  const shelf = await openBooks("token", credential);
+  const doc = book(1);
+  await shelf.put(doc);
+  await shelf.pin(doc.id, true);
+  await shelf.put(book(2));
+  const reading = {...doc.reading, seq: 3, fraction: 0.5};
+  await shelf.touch(doc.id, reading);
+  assert.equal((await shelf.list())[0].id, doc.id);
+  await shelf.put(doc);
+  await shelf.touch(doc.id, doc.reading);
+  assert.deepEqual((await shelf.get(doc.id)).reading, reading);
+  const next = "b".repeat(64);
+  await shelf.put({...doc, revision_id: next, reading: {...doc.reading, revision_id: next}});
+  await shelf.touch(doc.id, reading);
+  const [first] = await shelf.list();
+  assert.equal(first.reading.revision_id, next);
+  assert.equal(first.pinned, true);
+  assert.ok(first.savedAt > 0);
+  assert.equal(first.segments, undefined);
+  await shelf.remove(doc.id);
+  assert.equal(await shelf.get(doc.id), null);
+  await assert.rejects(shelf.pin(doc.id, true));
+});
+
+test("eight recent books plus up to twenty pinned books, without duplicate slots", async t => {
+  const {rows} = browser(t);
+  const shelf = await openBooks("token", credential);
+  for (let i = 0; i < 20; i++) {
+    await shelf.put(book(i));
+    await shelf.pin(book(i).id, true);
+  }
+  await Promise.all(Array.from({length: 10}, (_, i) => shelf.put(book(i + 20))));
+  await shelf.put(book(29));
+  await assert.rejects(shelf.pin(book(29).id, true));
+  assert.equal((await shelf.list()).length, 28);
+  assert.equal(await shelf.get(book(21).id), null);
+  assert.equal(rows.size, 29);
+  await shelf.pin(book(0).id, false);
+  assert.equal((await shelf.list()).filter(row => !row.pinned).length, 8);
+});
+
+test("quota failure rolls back, invalid and oversized books are refused, clear and close fence writes", async t => {
+  const {db} = browser(t);
+  const shelf = await openBooks("token", credential);
+  const doc = book(1);
+  await shelf.put(doc);
+  await assert.rejects(shelf.put({...doc, segments: []}));
+  await assert.rejects(shelf.put({...doc, annotations: "字".repeat(3_000_000)}));
+  db.full = true;
+  await assert.rejects(shelf.put({...doc, title: "replaced"}));
+  db.full = false;
+  assert.deepEqual(await shelf.get(doc.id), doc);
+  await Promise.allSettled([shelf.put(book(2)), shelf.clear()]);
+  assert.deepEqual(await shelf.list(), []);
+  const pending = shelf.put(doc);
+  shelf.close();
+  await assert.rejects(pending);
+  assert.deepEqual(await (await openBooks("token", credential)).list(), []);
+});
