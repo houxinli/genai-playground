@@ -1,3 +1,4 @@
+import { openReader } from "./offline-reader.js";
 import { provenancePanel } from "./provenance-panel.js";
 import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-state.js";
 import { ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
@@ -12,7 +13,7 @@ const PREF="translation-studio.reader-language", RUBY_PREF="translation-studio.r
 export async function showReader(context, identity) {
  const target=context.targetIndex;
  const query=target==null?"resume=true":"offset="+Math.max(0,Math.floor(target/60)*60-1);
- const initial=await context.api("documents/"+identity+"?"+query+"&limit=62");
+ const initial=await openReader(context,identity,query);
  if(!context.active())return;
  if(context.targetRevision && context.targetRevision!==initial.revision_id)
   throw new Error("这条书签来自旧版原文，请在学习本查看保存的例句。");
@@ -41,9 +42,9 @@ export async function showReader(context, identity) {
   h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
   options.trigger,options.focusToggle,
   h("div",{class:"reader-hints"},options.progress,instruction,readingStatus),
-  syncError,options.panel);
+  syncError,context.pendingProgress,options.panel);
  const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
- const footer=h("div",{class:"reader-end"},linkButton("返回作品库","#/library","quiet-button"),finish);
+ const footer=h("div",{class:"reader-end"},linkButton(initial.offline?"返回离线书架":"返回作品库",initial.offline?"#/offline":"#/library","quiet-button"),finish);
  const previous=button("上一页",()=>loadPage(page-1)),next=button("下一页",()=>loadPage(page+1));
  const pagination=h("nav",{class:"reader-pagination","aria-label":"文章分页"},previous,pageLabel,next);
  const translated=()=>Boolean(doc.version_id)&&doc.segments.every(s=>typeof s.text==="string"&&s.text.trim());
@@ -208,11 +209,12 @@ export async function showReader(context, identity) {
  const multiTouch=e=>{if(e.pointerType==="touch"&&!e.isPrimary)taps.cancel();};
  document.addEventListener("keydown",escape);document.addEventListener("pointerdown",multiTouch,{passive:true});
  shell.append(...[h("header",{class:"reader-heading"},
-  h("div",{class:"reader-back"},h("a",{href:"#/library"},"← 作品库"),
-   h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
-  heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段")),
-  toolbar,provenancePanel(context,doc),
-  !pin&&h("div",{class:"reader-translate"},
+  h("div",{class:"reader-back"},initial.offline?h("a",{href:"#/offline"},"← 离线书架"):h("a",{href:"#/library"},"← 作品库"),
+   !initial.offline&&h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
+  heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"),context.deviceControls||
+    (context.device===null&&h("a",{href:"#/offline",class:"quiet"},"此浏览器暂不能离线保存"))),
+  toolbar,!initial.offline&&provenancePanel(context,doc),
+  !initial.offline&&!pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
    button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),
   article,pagination,footer].filter(Boolean));

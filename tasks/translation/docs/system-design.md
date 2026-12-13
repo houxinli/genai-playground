@@ -1735,3 +1735,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 阅读层的行内中文提示与本地假名显示见 [Spec11](../../../apps/translation-studio/docs/specs/11-inline-readings.md)；注音仅为临时视图，不改变原文、译文或翻译溯源。
 
 [书架与学习本](../../../apps/translation-studio/docs/specs/13-bookshelf.md) 将阅读进度和学习卡单独存放，不改作品版本及生成溯源。
+
+[离线阅读](../../../apps/translation-studio/docs/specs/14-offline-reading.md) 将公开页面资源与会话加密的全文、已加载读音分开保存，断网进度沿用原文修订和序号校验。

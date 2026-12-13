@@ -1,3 +1,24 @@
+.icon-offline::before { content: "↓"; font-size: 19px; line-height: 14px; inset: 0; text-align: center; }
+.icon-offline::after { inset: auto 2px 0; height: 4px; border: 1.5px solid; border-top: 0; }
+.device-controls, .device-work {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .9rem;
+  justify-content: space-between; color: var(--muted); padding: .55rem 0;
+}
+.device-controls { font-size: .92rem; min-height: 3.7rem; }
+.device-controls small { font-size: .92em; }
+.device-list { margin: 1rem 0; }
+.device-work { border-bottom: 1px solid var(--line); padding: 1rem 0; }
+.device-open { flex: 1 1 19rem; display: grid; gap: .18rem; text-decoration: none; }
+.device-open strong { font-size: 1.13rem; }
+.device-open:hover strong { text-decoration: underline; }
+.device-open small:first-child { color: var(--green); }
+.device-open small:last-child { color: var(--muted); }
+.device-work .actions { margin-left: auto; }
+@media(max-width: 500px) {
+  .device-controls { gap: .3rem .55rem; font-size: .86rem; }
+  .device-controls button { padding: .35rem .5rem; }
+}
+
 .icon-study::before { inset: 2px 3px; border: 1.5px solid; border-radius: 2px; }
 .icon-study::after {
   top: 2px; right: 6px; width: 4px; height: 9px;

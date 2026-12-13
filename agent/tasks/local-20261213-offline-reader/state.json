@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-offline-reader",
+  "title": "离线阅读与日文同人入库",
+  "status": "complete",
+  "branch": "feat/studio-offline-reader",
+  "objective": "保留近期阅读、固定全文与断网进度。新增六篇日文原文。",
+  "github": {
+    "issue": null,
+    "pull_request": 202
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-offline-reader",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/14-offline-reading.md",
+      "purpose": "离线书架、快照与进度同步",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "公开作品导入与离线阅读",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "6 篇去重入库",
+        "关服后整篇可读，重连续读不冲突"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "270 Python and 62 Node tests passed",
+        "timestamp": "2026-12-13T16:17:14.375939+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T16:17:14.375939+00:00"
+      },
+      {
+        "command": "Offline browser smoke",
+        "status": "passed",
+        "summary": "390px layout, page 3 reload, Japanese lookup across pages, restored position 61 and four successful writes on reconnect",
+        "timestamp": "2026-12-13T16:17:14.375939+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-13T16:17:14.375939+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge b9d5eb5 / Studio b807fbd. HTTPS verified 26 integrity hashes plus integration, config and snapshot return 401 without authentication. Six complete Japanese snapshots and one bilingual snapshot verified. 582 works, 555 translations, 18 creators.",
+        "timestamp": "2026-12-13T16:17:14.375939+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-offline-release",
+    "timestamp": "2026-12-13T16:17:14.375939+00:00",
+    "agent": "codex",
+    "observed_head": "81b250ee5199459b1a0b76664f21b62dff617326",
+    "summary": "Paperbridge b9d5eb5 / Studio b807fbd. HTTPS verified 26 integrity hashes plus integration, config and snapshot return 401 without authentication. Six complete Japanese snapshots and one bilingual snapshot verified. 582 works, 555 translations, 18 creators."
+  },
+  "next_task": null
+}

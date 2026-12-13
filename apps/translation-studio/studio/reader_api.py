@@ -1,7 +1,8 @@
 """读者专用接口，继承工作台身份验证。"""
+import json
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from .api_models import Input, ObjectID
@@ -64,6 +65,20 @@ def register_reader(router: APIRouter, catalog, store):
               sort: Literal["updated", "recent"] = "updated", query: TextSearch | None = None):
         return catalog.shelf(store.all(), offset=offset, limit=limit, search=query.search if query else search, creator=creator,
                              provider=provider, status=status, reading=reading, favorite=favorite, sort=sort)
+
+    @router.get("/documents/{document_id}/offline")
+    def snapshot(document_id: str, revision_id: ObjectID, version_id: ObjectID | None = None) -> Response:
+        """Only the latest matching pair may replace a device copy."""
+        doc = store.library.get_document(document_id)
+        if (doc["revision_id"], doc["version_id"]) != (revision_id, version_id):
+            raise ConflictError("原文或译文已变化，请重新打开作品。")
+        snapshot = {key: doc[key] for key in ("id", "revision_id", "version_id", "title", "segment_count")}
+        snapshot["creator_name"] = doc["metadata"].get("creator_name") or doc["creator_id"]
+        snapshot["segments"] = [{k: s[k] for k in ("index", "source", "text")} for s in doc["segments"]]
+        payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(payload) > 8 * 1024 * 1024:
+            return Response(status_code=413)
+        return Response(payload, media_type="application/json")
 
     @router.put("/documents/{document_id}/reading")
     def progress(document_id: str, value: Position):

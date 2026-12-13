@@ -41,6 +41,24 @@ def ingest(client, **changes):
     return response.json()
 
 
+def test_private_offline_snapshot(client):
+    source = ingest(client, text="\n".join(f"庭 {n}" for n in range(141)),
+                    metadata={"creator_name": "作家", "hidden": "private"})
+    url = f"{API}/documents/{source['id']}/offline"
+    params = {"revision_id": source["revision_id"]}
+    assert client.get(url, params=params).status_code == 401
+    response = client.get(url, headers=AUTH, params=params)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["creator_name"] == "作家"
+    assert len(data["segments"]) == data["segment_count"] == 141
+    assert data["segments"][-1] == {"index": 140, "source": "庭 140", "text": None}
+    assert not {"versions", "metadata", "text", "reading"}.intersection(data)
+    assert client.get(url, headers=AUTH, params=params | {"version_id": UNKNOWN}).status_code == 409
+    ingest(client, text="別の話")
+    assert client.get(url, headers=AUTH, params=params).status_code == 409
+
+
 def job(client, kind, payload, **extra):
     return client.post(f"{API}/jobs", headers=AUTH, json={"kind": kind, "payload": payload} | extra)
 
