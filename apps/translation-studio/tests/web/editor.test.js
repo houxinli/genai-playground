@@ -742,3 +742,34 @@ test("dashboard and shelf resume the last unfinished work even outside the page"
     assert.match(resumeLink.textContent, /第 2 段/);
   }
 });
+
+test("author and series browsing combine filters, restore page one and allow clearing", async t=>{
+  const urls=[];
+  const {context}=setup(t,async path=>{
+    urls.push(path);
+    const group=new URLSearchParams(path.split("?")[1]).get("group");
+    if (group) return {groups:[{name:group==="author"?"雨子":"春の空",key:group+"1",count:6,finished:1,translated:4}]};
+    return shelfPage([work()],0,42);
+  });
+  context.selection=new Map();
+  context.libraryState={filters:{},offset:20};
+  await showLibrary(context);
+  for (const [label,name] of [["作者","雨子"],["系列","春の空"]]) {
+    locateButton(context.root,label).click();
+    await setImmediate();
+    context.root.find(el=>el.attributes["aria-label"]===name+" · 6 篇").click();
+    await setImmediate();
+  }
+  assert.equal(context.libraryState.offset,0);
+  assert.match(urls.at(-1),/author=author1/);
+  assert.match(urls.at(-1),/series=series1/);
+  assert.match(urls.at(-1),/sort=series/);
+  locateButton(context.root,"清空筛选").click();
+  await setImmediate();
+  assert.deepEqual(context.libraryState.filters,{});
+  const jump=context.root.find(el=>el.attributes["aria-label"]==="跳到指定页");
+  jump.value="2";
+  jump.dispatchEvent(new Event("change"));
+  await setImmediate();
+  assert.match(urls.at(-1),/offset=40/);
+});

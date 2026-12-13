@@ -113,3 +113,49 @@
  .shelf-controls .checkbox-label {min-height:2.6rem;}
  .library-panel {padding:.75rem;}
 }
+
+.directory { display: grid; gap: .75rem; min-width: 0; }
+.directory-tabs {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .24rem;
+  padding: .27rem; border-radius: .85rem; background: #e8ece3;
+}
+.directory-tabs .directory-tab {
+  min-height: 2.85rem; color: var(--green-dark); background: transparent;
+  border: 0; border-radius: .65rem; font-weight: 650; padding: .25rem;
+}
+.directory-tab[aria-pressed="true"] { color: white; background: var(--green); box-shadow: var(--shadow); }
+.directory-tools { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .65rem; margin-bottom: .55rem; }
+.directory-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .7rem; margin-top: .65rem; }
+.directory-grid .directory-card {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; text-align: left;
+  gap: .42rem; justify-items: start; padding: 1rem; white-space: normal;
+  background: var(--surface); border: 1px solid var(--line); border-radius: .85rem;
+}
+.directory-card strong { overflow-wrap: anywhere; color: var(--green-dark); font-size: 1.02rem; }
+.directory-number { background: var(--green-bg); font-size: .8rem; padding: .13rem .5rem; border-radius: 1rem; color: var(--green); }
+.directory-card small { grid-column: 1 / -1; color: var(--muted); font-weight: 450; }
+.directory-card:hover, .directory-card[aria-pressed="true"] { border-color: var(--green); background: var(--green-bg); }
+.directory-active, .work-groups, .jump-pages { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; }
+.directory-active:empty { display:none; }
+.directory-active .directory-chip, .work-table .work-tag, .work-table .work-series, .work-table .work-author {
+  background: var(--green-bg); color: var(--green); white-space:normal; text-align:left;
+  font-size: .81rem; font-weight: 500; padding: .25rem .5rem; line-height:1.35;
+  border:0; border-radius:.45rem; min-height:1.85rem; overflow-wrap:anywhere;
+}
+.directory-active .directory-chip { min-height:2.45rem; font-size:.92rem; }
+.work-table .work-author { background:none; padding:0; min-height:1.65rem; text-decoration: underline; text-underline-offset:.2em; }
+.work-table .work-series { background:var(--warm); color:var(--warm-ink); }
+.work-groups { margin:.15rem 0 .2rem; }
+.jump-pages { justify-content:center; padding-top:1rem; gap:.55rem; }
+.jump-pages select { width:auto; max-width:100%; }
+@media(max-width:600px) {
+  .directory-grid { gap:.48rem; }
+  .directory-grid .directory-card { padding:.82rem; }
+  .directory-tag { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .directory-tag .directory-card { grid-template-columns:1fr; gap:.2rem; padding:.63rem; }
+  .directory-tag .directory-number { font-size:.77rem; }
+  .work-table .work-tag, .work-table .work-series { min-height:2.15rem; }
+  .jump-pages > .button { padding:.4rem .55rem; }
+  .jump-pages select { padding-inline:.45rem; }
+  .jump-pages { gap:.32rem; }
+}

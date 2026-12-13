@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import suppress
@@ -86,6 +87,16 @@ def _login(directory: Path) -> str:
     return codex
 
 
+def isolated_cli(codex: str) -> list[str]:
+    """Don't follow personal skill links into Documents while running a headless translation."""
+    if sys.platform != "darwin":
+        return [codex]
+    return [
+        "/usr/bin/sandbox-exec", "-D", "PRIVATE_DOCS=" + str(Path.home() / "Documents"),
+        "-p", '(version 1)(allow default)(deny file-read* (subpath (param "PRIVATE_DOCS")))', codex,
+    ]
+
+
 def execute(codex: str, payload: dict, renew: Callable[[], float]) -> dict:
     """Run one isolated, tool-free batch, renewing the lease while waiting for the CLI."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -93,7 +104,7 @@ def execute(codex: str, payload: dict, renew: Callable[[], float]) -> dict:
         cwd.mkdir()
         schema = Path(tmp) / "output.json"
         schema.write_text(_json(SCHEMA), encoding="utf-8")
-        args = [codex, "-a", "never", "exec", "--ignore-user-config", "--ephemeral", "--sandbox", "read-only"]
+        args = [*isolated_cli(codex), "-a", "never", "exec", "--ignore-user-config", "--ephemeral", "--sandbox", "read-only"]
         for feature in DISABLED:
             args.extend(["--disable", feature])
         args.extend(["-c", 'web_search="disabled"', "--skip-git-repo-check", "-C", str(cwd),

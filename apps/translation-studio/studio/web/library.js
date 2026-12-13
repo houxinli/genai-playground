@@ -1,3 +1,4 @@
+import { directories, workGroups, jumpPages } from "./collections.js";
 import { provenancePanel } from "./provenance-panel.js";
 import { exchangePanel } from "./agent-exchange.js";
 import { openTranslation } from "./translation-picker.js";
@@ -75,6 +76,7 @@ export async function showLibrary(context) {
     }
     page = result;
     libraryState.offset = page.offset;
+    libraryState.sequence = page.sequence || [];
     context.saveShelf?.();
     for (const work of page.items) {
       if (selection.has(work.id)) selection.set(work.id, work);
@@ -85,7 +87,7 @@ export async function showLibrary(context) {
   if (!await fetchPage(libraryState.offset)) return;
   const resume = h("div");
   const search = input({
-    type: "search", maxlength: 500, value: filters.search || "", placeholder: "标题、作者或作品 ID", "aria-label": "搜索作品",
+    type: "search", maxlength: 500, value: filters.search || "", placeholder: "标题、作者、系列、标签或作品 ID", "aria-label": "搜索作品",
   });
   const creator = select([], filters.creator);
   const provider = select([["", "全部来源"], ...Object.entries(providers)], filters.provider);
@@ -93,7 +95,7 @@ export async function showLibrary(context) {
   const reading = select([
     ["", "全部阅读状态"], ["unread", "未读"], ["reading", "阅读中"], ["finished", "已读完"],
   ], filters.reading, { name: "reading" });
-  const sort = select([["updated", "最近更新"], ["recent", "最近阅读"]], filters.sort || "updated");
+  const sort = select([["updated", "最近更新"], ["recent", "最近阅读"], ["series", "系列顺序"]], filters.sort || "updated");
   const favorite = input({ type: "checkbox", checked: filters.favorite });
   const tableRegion = h("div", { class: "work-table-region" });
   const count = h("p", { class: "quiet library-count", "aria-live": "polite" });
@@ -168,6 +170,8 @@ export async function showLibrary(context) {
 
   function draw() {
     const { items: current, total, total_documents: allCount, offset } = page;
+    directory.drawActive(page);
+    orderHint.hidden = filters.sort!=="series";
     resume.replaceChildren(...[resumeLink(page.continue_reading)].filter(Boolean));
     resume.hidden = !page.continue_reading.length;
     creator.replaceChildren(h("option", { value: "" }, "全部作者"),
@@ -214,8 +218,10 @@ export async function showLibrary(context) {
         return h("tr", {},
           h("td", { class: "checkbox-cell" }, check),
           cell(workLink(work), h("small", { class: "row-meta" },
-            (work.creator_name || work.creator_id) + " · " + work.segment_count + " 段",
+            work.author ? button(work.author.name,()=>directory.pick("author",work.author.key),"work-author") :
+              (work.creator_name || work.creator_id), " · " + work.segment_count + " 段",
             h("span", { class: "narrow-inline" }, " · " + (providers[work.provider] || work.provider))),
+            workGroups(work,directory.pick),
             h("small", { class: "shelf-progress" }, readingProgress(work)),
             h("a", { href: "#/library/" + work.id, class: "review-link", "aria-label": "审校 " + work.title }, "审校")),
           h("td", { class: "wide-column" }, providers[work.provider] || work.provider),
@@ -223,12 +229,31 @@ export async function showLibrary(context) {
           h("td", { class: "wide-column quiet" }, formatDate(work.updated_at)));
       })));
     updateSelectAll();
-    const pages = pager(offset, LIBRARY_LIMIT, total, next => refresh(next, true));
+    const pages = jumpPages(offset, LIBRARY_LIMIT, total, next => refresh(next, true));
     tableRegion.replaceChildren(table, ...[pages].filter(Boolean));
   }
 
-  for (const [name, element] of Object.entries({ search, creator, provider, status, reading, favorite, sort })) {
+  const fields = { search, creator, provider, status, reading, favorite, sort };
+  const change = (key,value) => {
+    if (key==="all") {
+      for (const field of Object.keys(filters)) delete filters[field];
+    } else {
+      if (key==="author") delete filters.creator;
+      if (value) filters[key]=value;
+      else delete filters[key];
+      if (key==="series") filters.sort=value && value!=="none" ? "series" : "updated";
+    }
+    for (const [name,control] of Object.entries(fields)) {
+      if (name==="favorite") control.checked=Boolean(filters.favorite);
+      else control.value=filters[name] || (name==="sort"?"updated":"");
+    }
+    libraryState.offset=0;
+    context.saveShelf?.();
+    refresh(0);
+  };
+  for (const [name, element] of Object.entries(fields)) {
     element.addEventListener(name === "search" ? "input" : "change", () => {
+      if (name==="creator") delete filters.author;
       filters[name] = name === "favorite" ? element.checked : element.value;
       libraryState.offset = 0;
       context.saveShelf?.();
@@ -244,16 +269,18 @@ export async function showLibrary(context) {
     h("summary", {}, "筛选"), h("div",{class:"shelf-extra"},
       field("阅读", reading), field("翻译", status), field("作者", creator), field("来源", provider)));
   tableRegion.tabIndex = -1;
-  root.replaceChildren(
-    pageTitle("作品库", null, [linkButton("导入作品", "#/imports", "primary")]),
-    resume,
-    h("section", { class: "panel library-panel", "aria-label": "作品列表" },
+  const orderHint = h("small",{class:"quiet",hidden:true},"优先按原作集数排序，缺少集数时按发表时间从早到晚排列。");
+  const panel = h("section", { class: "panel library-panel", "aria-label": "作品列表" },
       h("div", { class: "shelf-controls" }, search, field("排序", sort),
         h("label", { class: "checkbox-label" }, favorite, "仅收藏"),
         more),
       h("div", { class: "library-toolbar" }, count,
         h("div", { class: "actions" }, selectionCount, clear, translate, pack)),
-      tableRegion));
+      orderHint,tableRegion);
+  const directory = directories(context,filters,panel,change);
+  root.replaceChildren(
+    pageTitle("作品库",null,[linkButton("导入作品","#/imports","primary")]),
+    resume,directory.node,panel);
   draw();
 }
 

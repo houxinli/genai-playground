@@ -14,7 +14,7 @@ POST /api/v1/jobs 使用 kind=translate，payload.executor 为 codex 或 api，�
 ## 本机安装
 在 Mac 上确认 codex login status 显示 ChatGPT 登录，使用已有 SSH 部署身份。在上游工作台目录执行
 `/usr/bin/python3 deploy/install_codex_worker.py --ssh /本机路径/paperbridge/scripts/vps_ssh.sh`。
-它以当前用户安装 `dev.paperbridge.translation-codex`，每 60 秒检查一个任务，一次处理一篇，休眠恢复后继续。本机撤销使用 `/usr/bin/python3 deploy/install_codex_worker.py --remove`。暂停时的检查点保留在用户独有的 Application Support/PaperbridgeTranslation/checkpoints 目录。重试沿用同一任务的有效批次。被服务端明确拒绝的缓存会失效。
+它以当前用户安装 `dev.paperbridge.translation-codex`，每个空闲接单器每 60 秒检查一次，最多并行两篇不同作品，休眠恢复后继续。本机撤销使用 `/usr/bin/python3 deploy/install_codex_worker.py --remove`。暂停时的检查点保留在用户独有的 Application Support/PaperbridgeTranslation/checkpoints 目录。重试沿用同一任务的有效批次。被服务端明确拒绝的缓存会失效。
 
 网页 Codex 方式用独立的 codex exec 和结构化输出，按约 1200 字的批次带入必要上下文、匹配术语和本篇首次译名。手动 Agent 入口使用 Studio 任务包。会话里执行原仓库 translate 技能时使用原 TSV 流程，并把结果按同一段序映射到 Studio。不同途径分别记录，不推测 CLI 没有返回的模型型号。
 
