@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-collections",
+  "title": "分类书架与 Mac 并发",
+  "status": "active",
+  "branch": "feat/studio-collections",
+  "objective": "按作者、系列和标签浏览作品，为不同作品启用最多两路并行翻译。",
+  "github": {
+    "issue": null,
+    "pull_request": 203
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-collections",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/15-collections.md",
+      "purpose": "作品分类、系列顺序与检索",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "分类浏览与 Mac 并行接单",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "跨页分组和检索",
+        "不同作品并行，同一作品互斥"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "acceptance": [
+      "线上资源完整、私有文章仍需授权、原始库保留"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "274 Python and 63 Node tests passed",
+        "timestamp": "2026-12-13T17:06:21.769373+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T17:06:21.769373+00:00"
+      },
+      {
+        "command": "HTTP integration and CLI",
+        "status": "passed",
+        "summary": "62 works filtered down to 13 ordered matches. Isolated Mac skill discovery returned in 0.26 seconds. Two concurrent synthetic jobs published.",
+        "timestamp": "2026-12-13T17:06:21.769373+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-collections-tests",
+    "timestamp": "2026-12-13T17:06:21.769373+00:00",
+    "agent": "codex",
+    "observed_head": "f480841616bfdf716c8094c9cb1fb22d57488171",
+    "summary": "Validated collection browsing, concurrent translation claims and Mac filesystem isolation."
+  },
+  "next_task": null
+}
