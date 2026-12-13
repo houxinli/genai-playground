@@ -190,3 +190,14 @@ def test_mastery_without_cards_and_grammar_undo(pair):
     assert b.put(path,json=body|{"expected_seq":1,"state":"focus"}).json()["state"]=="focus"
     assert b.put(path,json=body|{"expected_seq":2,"state":"normal"}).json()["seq"]==3
     assert a.get(API+"/study").json()["total"]==0
+
+
+def test_private_position_summaries_omit_saved_text_and_writer(pair):
+    a,b,d,url=pair
+    assert a.put(url+"/favorite",json={"favorite":True}).is_success
+    assert b.get(API+"/reading-positions").json()["items"]==[]
+    assert a.put(url+"/reading",json=position(d,39)|{"writer":"a"*32,"order":1}).is_success
+    [row]=b.get(API+"/reading-positions").json()["items"]
+    assert row["index"]==39 and row["document_id"]==d["id"]
+    assert row["updated_at"] and row["seq"]==1
+    assert set(row)=={"document_id","index","revision_id","seq","fraction","finished","updated_at"}

@@ -881,3 +881,41 @@ test("marking in one open intensive panel updates other works and undo restores 
   await restore();
   assert.ok(panels.every(p=>mark(p,"わけではない")));
 });
+
+test("offline book grid defaults to all local volumes, hides destructive actions and keeps collection order available",async t=>{
+  const before=globalThis.window;
+  globalThis.window=new EventTarget();
+  t.after(()=>{globalThis.window=before;});
+  const {context}=setup(t,async()=>({items:[]}));
+  const {showOffline}=await import("../../studio/web/offline.js");
+  const make=(title,id,date,index)=>({title,id:id.repeat(64),revision_id:revision1,version_id:null,segment_count:10,
+    creator_name:"はる",lastReadAt:date,reading:{index,seq:1}});
+  const works=[make("雨の庭","a",100,2),make("未読の本","b",0,null),make("月の海","c",500,6)];
+  const pack={name:"庭と海",id:"one",items:[works[0],works[2]]};
+  context.device={selected:"one",books:{list:async()=>works,packs:async()=>[pack]},
+    queue:{pending:()=>null,onSync(){}},transfers:{subscribe(){}},shell:Promise.resolve(true)};
+  context.signal=new AbortController().signal;
+  context.view={};
+  context.disconnected=true;
+  await showOffline(context);
+  const field=name=>context.root.find(el=>el.attributes["aria-label"]===name);
+  const first=()=>context.root.find(el=>el.attributes.class==="book-link");
+  assert.equal(first().attributes.href,"#/offline/"+works[2].id);
+  assert.match(first().textContent,/60%/);
+  assert.ok(!locateButton(context.root,"移除"));
+  assert.equal(field("切换离线合集").value,"");
+  locateButton(context.root,"未读").click();
+  assert.equal(first().attributes.href,"#/offline/"+works[1].id);
+  locateButton(context.root,"全部").click();
+  const picker=field("切换离线合集");
+  picker.value="one";picker.dispatchEvent(new Event("change"));
+  assert.deepEqual(context.device.sequence,[works[0].id,works[2].id]);
+  const sort=field("书架排序");
+  sort.value="collection";sort.dispatchEvent(new Event("change"));
+  assert.equal(first().attributes.href,"#/offline/"+works[0].id);
+  type(field("搜索本机作品"),"海");
+  assert.equal(first().attributes.href,"#/offline/"+works[2].id);
+  locateButton(context.root,"管理").click();
+  assert.ok(locateButton(context.root,"移除"));
+  assert.ok(locateButton(context.root,"固定"));
+});

@@ -2,7 +2,7 @@ import {createTransfers,remaining} from "./pack-download.js";
 import {offerPack,transferStatus} from "./pack-controls.js";
 import {openBooks} from "./device-books.js";
 import {progressQueue} from "./offline-progress.js";
-import {readingProgress} from "./state.js";
+import {bookTile,shelfRows} from "./book-grid.js";
 import {button,empty,feedback,h,input,linkButton,pageTitle,select} from "./ui.js";
 
 async function install() {
@@ -40,29 +40,60 @@ export async function startDevice(mode, credential, api, notify, onError=()=>{})
   }
 }
 
-export async function showOffline(context, fallback=false) {
+export async function showOffline(context,fallback=false) {
   const {device,root,perform}=context;
-  const title=pageTitle("离线书架","合集按筛选结果整批保留。另可固定 20 篇，最近阅读自动保留 8 篇。退出登录会清空本机副本。");
   if (!device) {
-    root.replaceChildren(title,feedback(context.storageIssue || "离线会话尚未就绪，请联网后重试。","error"),
+    root.replaceChildren(pageTitle("离线书架"),feedback(context.storageIssue || "离线会话尚未就绪，请联网后重试。","error"),
       button("重新连接",()=>location.reload(),"primary"));
     return;
   }
   const {books,queue,transfers}=device;
   const view=context.view || {};
-  if (view.selected!==undefined) device.selected=view.selected;
-  const search=input({type:"search",value:view.search||"",placeholder:"搜索书名或作者","aria-label":"搜索本机作品"});
-  const results=h("div",{class:"device-list"});
-  const choices=h("div",{class:"pack-choices"});
-  const count=h("strong");
+  const chunk=36;
+  let packs=[],rows=[],generation=0,visible=view.visible || chunk;
+  let selected=view.selected || "",filter=view.filter || "",manage=false;
+  const search=input({type:"search",value:view.search || "",placeholder:"搜书名或作者","aria-label":"搜索本机作品"});
+  const picker=select([],"",{"aria-label":"切换离线合集"});
+  const sort=select([],"",{"aria-label":"书架排序"});
+  const results=h("div",{class:"book-grid"});
+  const more=button("显示更多作品",()=>{visible+=chunk;draw();},"secondary book-more");
   const sync=h("small",{class:"quiet",role:"status"});
-  let packs=[], rows=[], generation=0, visible=view.visible || 40;
+  const count=h("small",{class:"book-count",role:"status"});
+  const packInfo=h("div",{class:"pack-choices",hidden:true});
+  const filters=[["","全部"],["reading","在读"],["unread","未读"],["finished","读完"],["pinned","固定"]];
+  const tabs=filters.map(([key,label])=>button(label,()=>{
+    filter=key;
+    visible=chunk;
+    draw();
+  },"quiet-button"));
+  const manageButton=button("管理",()=>{manage=!manage;draw();},"secondary",{"aria-pressed":"false"});
+  const title=pageTitle("离线书架",null,[manageButton,linkButton("＋ 添加","#/library","primary")]);
+  const emptyState=h("div",{hidden:true});
+  const clear=button("清空本机副本",()=>perform(async()=>{
+    if (!confirm("清空本机所有合集、作品和待同步进度？云端作品与学习偏好不受影响。")) return;
+    await books.clear(false);
+    queue.clear();
+    transfers.dismiss();
+    selected=filter=search.value="";
+    manage=false;
+    await load();
+  }),"quiet-button");
+  const manageBar=h("div",{class:"pack-bar",hidden:true},
+    h("small",{class:"quiet"},"合集单独保留，另可固定 20 本。退出会清空本机副本。"),clear);
+  const tools=h("div",{class:"book-tools"},search,sort,picker);
+  const tabBar=h("div",{class:"book-tabs"},h("div",{role:"group","aria-label":"筛选离线作品"},tabs),count);
+  const grid=h("section",{class:"bookshelf","aria-label":"本机作品"},tools,tabBar,packInfo,manageBar,results,more,emptyState);
 
   async function load() {
     const request=++generation;
     const data=await Promise.all([books.list(),books.packs()]);
     if (!context.active() || generation!==request) return;
     [rows,packs]=data;
+    if (!packs.some(p=>p.id===selected)) selected="";
+    picker.replaceChildren(h("option",{value:""},"全部合集"),
+      ...packs.map(pack=>h("option",{value:pack.id},pack.name+" · "+pack.items.length+" 本")));
+    picker.hidden=!packs.length;
+    picker.value=selected;
     draw();
   }
 
@@ -75,99 +106,105 @@ export async function showOffline(context, fallback=false) {
     });
   }
 
-  function packPanel() {
-    const options=[["","全部本机作品 · "+rows.length],...packs.map(pack=>[pack.id,pack.name+" · "+pack.items.length+" 篇"])];
-    const selected=packs.find(pack=>pack.id===device.selected);
-    const picker=select(options,selected?.id || "",{"aria-label":"切换离线合集"});
-    picker.addEventListener("change",()=>{
-      context.checkpoint?.();
-      device.selected=picker.value;
-      search.value="";
-      visible=40;
-      draw();
-    });
-    choices.replaceChildren(h("div",{class:"pack-bar"},h("h2",{},"离线合集"),linkButton("去作品库添加","#/library","quiet-button")),picker);
+  function collection() {
+    const pack=packs.find(item=>item.id===selected);
     device.sequence=[];
-    if (!selected) {
-      choices.append(h("small",{class:"quiet"},packs.length?"选择合集可继续下载、更新或移除。":"在作品库搜索或选择作者、系列、标签，再点「离线保存」。"));
-      return rows;
-    }
+    packInfo.hidden=!pack;
+    if (!pack) return rows;
     const byId=new Map(rows.map(row=>[row.id,row]));
-    const saved=selected.items.map(item=>byId.get(item.id)).filter(Boolean);
+    const saved=pack.items.map(item=>byId.get(item.id)).filter(Boolean);
     device.sequence=saved.map(row=>row.id);
-    const missing=remaining(selected,rows).length;
+    const missing=remaining(pack,rows).length;
     const busy=transfers.status?.active;
-    const actions=h("div",{class:"actions"},
-      missing>0 && button("继续下载",()=>perform(()=>transfers.run(selected)),"primary",{disabled:busy}),
-      button("更新合集",()=>offerPack(context,selected.filters,selected),"secondary",{disabled:busy}),
-      button("移除合集",()=>perform(async()=>{
-        if (!confirm("移除「"+selected.name+"」？仅该合集使用的本机副本会被删除，其他合集、固定、最近阅读和云端数据不受影响。")) return;
-        await books.dropPack(selected.id);
-        if (transfers.status?.id===selected.id) transfers.dismiss();
-        device.selected="";
-        visible=40;
-        await load();
-      }),"quiet-button",{disabled:busy}));
-    choices.append(h("strong",{class:"pack-name"},selected.name),
-      h("small",{},saved.length+" / "+selected.items.length+" 篇可读"+(missing?" · "+missing+" 篇缺失或版本不同":" · 已全部保存")),
-      actions);
+    packInfo.replaceChildren(h("strong",{class:"pack-name"},pack.name),
+      h("small",{},saved.length+" / "+pack.items.length+" 本可读"+(missing?" · "+missing+" 本缺失或版本不同":"")),
+      h("div",{class:"actions"},
+        missing>0 && button("继续下载",()=>perform(()=>transfers.run(pack)),"primary",{disabled:busy}),
+        button("更新合集",()=>offerPack(context,pack.filters,pack),"secondary",{disabled:busy}),
+        manage && button("移除合集",()=>perform(async()=>{
+          if (!confirm("移除「"+pack.name+"」？仅该合集使用的本机副本会被删除，其他合集、固定、最近阅读和云端数据不受影响。")) return;
+          await books.dropPack(pack.id);
+          if (transfers.status?.id===pack.id) transfers.dismiss();
+          selected="";
+          visible=chunk;
+          await load();
+        }),"quiet-button",{disabled:busy})));
     return saved;
   }
 
   function draw() {
     if (!context.active()) return;
-    Object.assign(view,{search:search.value,selected:device.selected||"",visible});
-    const available=packPanel();
-    const q=search.value.trim().normalize("NFKC").toLowerCase();
-    const shown=available.filter(row=>[row.title,row.title_zh,row.creator_name].join(" ").normalize("NFKC").toLowerCase().includes(q));
-    count.textContent="共 "+shown.length+" 篇 · 已固定 "+shown.filter(row=>row.pinned).length+" 篇";
-    clear.hidden=!rows.length && !packs.length;
+    const available=collection();
+    const order=view.order==="collection"&&!selected?"recent":view.order || "recent";
+    if (sort.value!==order || Boolean(selected)!==Boolean(sort.hasCollection)) {
+      const options=[["recent","最近阅读"],["earliest","最早阅读"],["title","按书名"]];
+      if (selected) options.push(["collection","合集顺序"]);
+      sort.replaceChildren(...options.map(([value,label])=>h("option",{value},label)));
+      sort.value=order;
+      sort.hasCollection=Boolean(selected);
+    }
+    Object.assign(view,{search:search.value,selected,filter,order,visible});
+    const shown=shelfRows(available,view,queue.pending);
+    tabs.forEach((tab,i)=>tab.setAttribute("aria-pressed",String(filters[i][0]===filter)));
+    count.textContent=shown.length+" 本";
+    manageButton.textContent=manage?"完成":"管理";
+    manageButton.hidden=!rows.length&&!packs.length;
+    manageButton.setAttribute("aria-pressed",String(manage));
+    manageBar.hidden=!manage;
     clear.disabled=Boolean(transfers.status?.active);
-    const covered=new Set(packs.flatMap(pack=>pack.items.map(item=>item.id)));
-    results.replaceChildren(...shown.slice(0,visible).map(row=>{
-      const label=row.pinned?"取消固定":"固定";
-      const pending=queue.pending(row.id);
-      return h("article",{class:"device-work"},
-        h("a",{class:"device-open",href:"#/offline/"+row.id},
-          h("small",{},row.pinned?"已固定":covered.has(row.id)?"离线合集":"最近阅读"," · ",row.version_id?"日中对照":"日文原文"),
-          h("strong",{},row.title),h("small",{},row.creator_name," · ",readingProgress(row),pending?" · 进度待同步":"")),
-        h("div",{class:"actions"},
-          button(label,()=>perform(async()=>{await books.pin(row.id,!row.pinned);await load();}),"secondary"),
-          button("移除",()=>remove(row),"quiet-button",{disabled:transfers.status?.active})));
-    }));
-    if (shown.length>visible) results.append(button("显示更多作品",()=>{visible+=40;draw();}));
-    if (!shown.length) results.append(packs.length || rows.length ?
-      feedback(available.length?"没有符合条件的本机作品。":"此合集暂时没有已下载的作品。") :
-      empty("还没有离线作品","联网时打开一篇作品，看到「可离线阅读」后即可断网阅读。",
-        linkButton("前往作品库","#/library")));
+    const actions=manage?{remove,busy:transfers.status?.active,pin:row=>perform(async()=>{
+      await books.pin(row.id,!row.pinned);
+      await load();
+    })}:null;
+    results.replaceChildren(...shown.slice(0,visible).map(row=>bookTile(row,actions)));
+    more.hidden=shown.length<=visible;
+    emptyState.hidden=Boolean(shown.length);
+    results.hidden=!shown.length;
+    if (!shown.length) {
+      emptyState.replaceChildren(!available.length ?
+        empty(selected?"这个合集还没有下载完成":"还没有离线作品",
+          selected?"联网后可以继续下载。":"联网打开文章会自动保存全文，也可以按作者、系列或标签批量保存。",
+          linkButton("去作品库添加","#/library","primary")) :
+        empty("没有匹配的作品","试试其他书名、作者或阅读状态。",
+          button("清除筛选",()=>{search.value=filter="";draw();})));
+    }
   }
-  search.addEventListener("input",()=>{visible=40;draw();});
-  const clear=button("清空本机副本",()=>perform(async()=>{
-    if (!confirm("清空本机所有合集、作品和待同步进度？云端作品不受影响。")) return;
-    await books.clear(false);
-    queue.clear();
-    transfers.dismiss();
-    device.selected="";
-    await load();
-  }),"quiet-button",{hidden:true});
+  search.addEventListener("input",()=>{visible=chunk;draw();});
+  sort.addEventListener("change",()=>{view.order=sort.value;visible=chunk;draw();});
+  picker.addEventListener("change",()=>{
+    context.checkpoint?.();
+    selected=picker.value;
+    filter=search.value="";
+    visible=chunk;
+    draw();
+  });
   root.replaceChildren(title);
-  if (fallback || context.disconnected) root.append(h("div",{class:"device-controls"},
-    "网络暂不可用，正在使用本机书架。",button("重新连接",()=>location.reload())));
-  if (navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches) {
-    root.append(feedback("主屏幕应用有独立的离线书架。浏览器里保存的作品需要在这里重新下载一次。"));
-  }
-  root.append(transferStatus(context,true),choices,search,h("div",{class:"device-controls"},count,clear),results,sync);
-  queue.onSync(draw,context.signal);
+  if (fallback || context.disconnected) root.append(h("div",{class:"book-network"},
+    "离线阅读",button("重新连接",()=>location.reload(),"quiet-button")));
+  root.append(transferStatus(context,true),grid,
+    h("details",{class:"book-help"},h("summary",{},"离线保存说明"),
+      h("p",{},"自动保留最近阅读的 8 本，还可单独固定 20 本。合集单独保留。退出登录会清空本机副本。"),
+      h("p",{},"主屏幕应用与浏览器分别保存作品。请在当前设备和应用中下载。")),sync);
+  queue.onSync(()=>perform(load),context.signal);
   let last=-1;
   transfers.subscribe(state=>{
-    if (!state) return;
-    if (!state.active || state.done===0 || state.done-last>=5) {
+    if (state && (!state.active || state.done===0 || state.done-last>=5)) {
       last=state.done;
       perform(load);
     }
   },context.signal);
   await load();
-  device.shell.then(ready=>{sync.textContent=ready ?
-    "仅在当前浏览器和登录会话中可用。自动读音保留已加载的页面，浏览器可能在空间不足时回收缓存。" :
-    "页面资源尚未保存，断网时可能不能重新打开，请联网刷新。";});
+  device.shell.then(ready=>{
+    sync.hidden=ready;
+    if (!ready) sync.textContent="页面尚未缓存，请联网刷新以便离线重开。";
+  });
+  async function reconcile() {
+    if (!rows.length || !context.active() || navigator.onLine===false) return;
+    try {
+      const data=await context.api("reading-positions",{timeout:4500});
+      if (context.active() && await books.mergeReadings(data.items,queue.pending)) await load();
+    } catch { /* Cached books stay available during an outage. */ }
+  }
+  if (!fallback && !context.disconnected) reconcile();
+  window.addEventListener("focus",reconcile,{signal:context.signal});
 }

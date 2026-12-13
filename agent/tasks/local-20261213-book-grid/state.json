@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-book-grid",
+  "title": "离线书架按本展示",
+  "status": "complete",
+  "branch": "feat/studio-book-grid",
+  "objective": "最近阅读的作品优先，按封面续读，管理和下载不影响阅读顺序",
+  "github": {
+    "issue": null,
+    "pull_request": 208
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-book-grid",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/22-offline-bookshelf.md",
+      "purpose": "离线书架按阅读时间排列和展示",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "封面网格与阅读顺序",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "本机生成封面，点击续读",
+        "缓存写入不改变阅读时间，保留合集与原有进度"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "独立发布及线上验证",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整、私有文章仍需授权、原始库保留"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "289 Python and 84 Node tests passed",
+        "timestamp": "2026-12-13T21:25:07.743668+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-13T21:25:07.743668+00:00"
+      },
+      {
+        "command": "Offline bookshelf",
+        "status": "passed",
+        "summary": "Offline app relaunch, clock ties, cover illustrations, progress replay, sorting, search and collection handling.",
+        "timestamp": "2026-12-13T21:25:07.743668+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-13T21:25:07.743668+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge 549310e, Studio a8fc1a4. Verified 37 shell resource hashes, unauthenticated 401s, 582 works and 13 position records. Physical phone layout not verified.",
+        "timestamp": "2026-12-13T21:25:07.743668+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-book-grid-release",
+    "timestamp": "2026-12-13T21:25:07.743668+00:00",
+    "agent": "codex",
+    "observed_head": "2679e10113210aa2082920927e88c0177f48e5e4",
+    "summary": "Paperbridge 549310e, Studio a8fc1a4. Verified 37 shell resource hashes, unauthenticated 401s, 582 works and 13 position records. Physical phone layout not verified."
+  },
+  "next_task": null
+}

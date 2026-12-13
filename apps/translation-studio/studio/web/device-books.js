@@ -20,6 +20,21 @@ async function session(mode, credential) {
   return {scope, key};
 }
 
+// Coarse device clocks can return the same millisecond for consecutive reading actions.
+let tick=0;
+export function readTime() {
+  const now=Date.now();
+  tick=Math.floor(tick)===now ? tick+1/1024 : now;
+  return tick;
+}
+
+export function lastRead(row) {
+  if (!row) return 0;
+  if (Number.isFinite(row.lastReadAt)) return row.lastReadAt;
+  if (row.reading?.index==null && !row.reading?.finished) return 0;
+  return Date.parse(row.reading?.updated_at) || row.savedAt || 0;
+}
+
 export async function openBooks(mode, credential) {
   if (!mode || typeof credential !== "string" || !credential.trim()) throw new Error("本机离线会话缺失，请联网后重试。");
   if (!globalThis.crypto?.subtle) throw new Error("无法启用加密，请使用 HTTPS 打开工作台。");
@@ -136,6 +151,7 @@ export async function openBooks(mode, credential) {
       const rows = await read(scope);
       const previous = rows.find(row => row.id === id);
       const packs = await read(packKey);
+      if (previous) previous.lastReadAt=lastRead(previous);
       const change = await edit(previous, rows, packs);
       if (!change) return;
       const {row, body} = change;
@@ -162,7 +178,7 @@ export async function openBooks(mode, credential) {
       const doc = await read(row.slot);
       return {...doc, reading: row.reading};
     }),
-    async put(doc, packId=null, generation=null) {
+    async put(doc, packId=null, generation=null, openedAt=packId ? 0 : readTime()) {
       const {id, title, segment_count, revision_id, version_id, segments, reading} = doc;
       const title_zh = doc.title_zh || doc.metadata?.title_zh || "";
       const creator_name = doc.creator_name || doc.metadata?.creator_name || doc.creator_id || "";
@@ -188,6 +204,7 @@ export async function openBooks(mode, credential) {
         const preserve = previous?.revision_id === revision_id && previous.reading?.seq >= (reading?.seq ?? -1);
         const row = {slot, id, title, title_zh, creator_name, segment_count, revision_id, version_id,
           reading: preserve ? previous.reading : reading, pinned: previous?.pinned ?? false};
+        row.lastReadAt = packId ? (preserve ? lastRead(previous) : lastRead(row)) : openedAt;
         if (packId) {
           row.recent = previous ? previous.recent !== false : false;
           row.savedAt = previous?.savedAt || Date.now();
@@ -217,9 +234,24 @@ export async function openBooks(mode, credential) {
       }
       return {row: {...row, pinned: Boolean(pinned), recent:true}};
     }),
-    touch: (id, reading) => update(id, row => {
+    touch: (id, reading, readAt=readTime()) => update(id, row => {
       if (!row || reading?.revision_id !== row.revision_id || reading.seq < row.reading?.seq) return;
-      return {row: {...row, reading, recent:true}};
+      return {row: {...row, reading, lastReadAt:readAt || lastRead(row), recent:true}};
+    }),
+    mergeReadings: (items,pending) => locked(async()=>{
+      const updates=new Map(items.map(({document_id,...reading})=>[document_id,reading]));
+      const rows=await read(scope);
+      const next=rows.map(row=>{
+        const reading=updates.get(row.id);
+        if (!reading || reading.revision_id!==row.revision_id || pending(row.id) ||
+            !Number.isSafeInteger(reading.seq) || reading.seq<=(row.reading?.seq ?? 0) ||
+            !Number.isSafeInteger(reading.index) || reading.index<0 || reading.index>=row.segment_count ||
+            !Date.parse(reading.updated_at)) return row;
+        return {...row,reading:{...row.reading,...reading,pending:false},lastReadAt:Date.parse(reading.updated_at)};
+      });
+      if (!next.some((row,i)=>row!==rows[i])) return false;
+      await persist(rows,next,await read(packKey),false);
+      return true;
     }),
     remove: id => update(id, row => row && {row: null}),
     mastery: edit => locked(async()=>{

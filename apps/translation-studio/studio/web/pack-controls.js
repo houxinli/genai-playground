@@ -48,7 +48,6 @@ export async function offerPack(context,filters,prior=null) {
     const start=button(missing?"保存到本机":"保存合集",()=>{
       if (!dialog.open || signal?.aborted) return;
       dialog.close();
-      device.selected=pack.id;
       context.perform(()=>device.transfers.run(pack,true));
     },"primary");
     const info=[

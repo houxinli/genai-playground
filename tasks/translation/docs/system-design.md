@@ -1747,3 +1747,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 [主屏幕离线](../../../apps/translation-studio/docs/specs/19-home-screen.md) 单独处理通过 Cookie 验证的安装实例。[N3 到 N2 的精读](../../../apps/translation-studio/docs/specs/20-study-focus.md) 使用本地句型提示和公开独立真题选项的摘要索引，不改原文、译文和学习记录。
 
 [全库掌握反馈与站内返回](../../../apps/translation-studio/docs/specs/21-mastery-navigation.md) 独立于段落笔记记录词条与句型的掌握状态。断网标记按会话加密，页面返回记录只驻留当前标签页。
+
+[离线书架展示](../../../apps/translation-studio/docs/specs/22-offline-bookshelf.md) 将作品的阅读时间与本机缓存维护时间分开。封面使用内置矢量插画，异步合并同一修订的较新进度。
