@@ -851,3 +851,33 @@ test("offline study prioritizes grammar, works without requests and keeps read-o
   locateButton(context.root,"看答案").click();
   assert.equal(answer.hidden,false);
 });
+
+test("marking in one open intensive panel updates other works and undo restores the shared rule",async t=>{
+  const {studyActions}=await import("../../studio/web/study.js");
+  const {createMastery}=await import("../../studio/web/mastery.js");
+  const saved=globalThis.window;
+  globalThis.window={};
+  t.after(()=>{globalThis.window=saved;});
+  const {context}=setup(t,async()=>{throw Error("unused");});
+  context.signal=new AbortController().signal;
+  context.mastery=await createMastery(async(_,opts)=>({...opts.body,seq:opts.body.expected_seq+1}),null,()=>{});
+  let restore;
+  context.undo=(text,fn)=>{restore=fn;};
+  const panels=["読んだわけではない。","読みます。嫌なわけじゃなかった。"].map((source,i)=>{
+    const token={text:i?"読みます":"読んだ",lemma:"読む",reading:"よむ",meaning:"读",pos:"动词"};
+    const el=studyActions(context,{offline:true,id:String(i),explanations:{0:{tokens:[token]}}},{index:0,source});
+    locateButton(el,"精读").click();
+    return el;
+  });
+  const mark=(el,word)=>el.find(e=>e.attributes["aria-label"]==="已掌握 "+word);
+  mark(panels[0],"読む").click();
+  await setImmediate();
+  assert.ok(panels.every(p=>!mark(p,"読む")));
+  await restore();
+  assert.ok(panels.every(p=>mark(p,"読む")));
+  mark(panels[1],"わけではない").click();
+  await setImmediate();
+  assert.ok(panels.every(p=>!mark(p,"わけではない")));
+  await restore();
+  assert.ok(panels.every(p=>mark(p,"わけではない")));
+});

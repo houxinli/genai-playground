@@ -343,3 +343,27 @@ test("a home-screen scope from config never becomes a bearer and is forgotten on
   clearHostedToken(true);
   assert.equal(deviceCredential(),null);
 });
+
+test("feedback survives an offline restart and book removal, isolates sessions, then clears on sign-out",async t=>{
+  const {rows}=browser(t);
+  const {createMastery}=await import("../../studio/web/mastery.js");
+  const api=async()=>{throw {status:0};};
+  const first=await openBooks("token",credential);
+  const profile=await createMastery(api,first,()=>{});
+  const item={name:"読書",reading:"どくしょ",kind:"word"};
+  await profile.mark(item,"known");
+  await first.put(book(1));
+  await first.clear(false);
+  for(const [key,value] of rows) assert.doesNotMatch(key+JSON.stringify(value),/読書|どくしょ/);
+  profile.close();
+  first.close();
+  const other=await openBooks("token","other");
+  assert.deepEqual(await other.mastery(),[]);
+  const reopened=await openBooks("token",credential);
+  const loaded=await createMastery(api,reopened,()=>{});
+  assert.equal(loaded.get(item),"known");
+  assert.equal(loaded.pending(),1);
+  loaded.close();
+  await reopened.clear();
+  assert.equal(rows.size,0);
+});

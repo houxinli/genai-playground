@@ -1745,3 +1745,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 [翻译恢复与任务回读](../../../apps/translation-studio/docs/specs/18-translation-recovery.md) 使用原文绑定的结构化字段，复用旧断点时保留逐段提示词与版本来源。书架按阅读或更新时间双向排列。
 
 [主屏幕离线](../../../apps/translation-studio/docs/specs/19-home-screen.md) 单独处理通过 Cookie 验证的安装实例。[N3 到 N2 的精读](../../../apps/translation-studio/docs/specs/20-study-focus.md) 使用本地句型提示和公开独立真题选项的摘要索引，不改原文、译文和学习记录。
+
+[全库掌握反馈与站内返回](../../../apps/translation-studio/docs/specs/21-mastery-navigation.md) 独立于段落笔记记录词条与句型的掌握状态。断网标记按会话加密，页面返回记录只驻留当前标签页。

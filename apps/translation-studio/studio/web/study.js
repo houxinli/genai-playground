@@ -1,4 +1,6 @@
 import {h, input, button, feedback, select, pageTitle, loading, pager, empty, linkButton} from "./ui.js";
+import {wordItem,grammarItem} from "./mastery.js";
+import {feedbackControls} from "./mastery-ui.js";
 import {saveJSON} from "./client.js";
 import {preference,remember} from "./reader-options.js";
 import {examURL,focusWords,points,recall} from "./reading-focus.js";
@@ -81,11 +83,17 @@ function examLink(token) {
     "N2 真题选项 · "+token.exam.paper+" 第 "+token.exam.number+" 题 ↗");
 }
 
-function languagePanel(source,data,line,offline=false) {
+function languagePanel(context,source,data,line,offline=false) {
+  const {mastery}=context;
+  function entry(token) {
+    const item=line(token);
+    if (mastery) item.querySelector("div").append(feedbackControls(context,wordItem(token)));
+    return item;
+  }
   const body=h("div",{class:"focus-body"});
   function draw(mode) {
-    const hints=points(source,mode);
-    const {main,rest}=focusWords(data.tokens,mode);
+    const hints=points(source,mode,mastery);
+    const {main,rest}=focusWords(data.tokens,mode,mastery);
     const sections=[];
     if(hints.length) {
       sections.push(h("h3",{},"句型与语气"));
@@ -96,22 +104,41 @@ function languagePanel(source,data,line,offline=false) {
           h("small",{},hint.contrast));
         sections.push(h("section",{class:"focus-point"},
           h("small",{},hint.label+" · "+hint.meaning),h("p",{lang:"ja"},before.slice(-22),"〔　　　〕",after.slice(0,22)),
-          exercise));
+          exercise,feedbackControls(context,grammarItem(hint))));
       }
     }
     if(main.length) sections.push(h("h3",{},mode==="all"?"全部词条":"本段重点 · "+main.length),
-      h("ul",{class:"study-terms"},main.map(line)));
+      h("ul",{class:"study-terms"},main.map(entry)));
     if(rest.length) sections.push(h("details",{class:"focus-more"},
-      h("summary",{},"其余词条 · "+rest.length+" 个"),h("ul",{class:"study-terms"},rest.map(line))));
+      h("summary",{},"其余词条 · "+rest.length+" 个"),h("ul",{class:"study-terms"},rest.map(entry))));
     if(!data.tokens.length) sections.push(h("small",{class:"quiet"},offline?
       "本段还没保存词条。联网打开原文并点一次精读，即可保存本段词条。":"本段暂无可用词条。"));
     if(!hints.length && !main.length) sections.unshift(h("p",{class:"focus-question"},
       "先试着说出这句话是谁的视角，再找出表示时态或态度的词。"));
-    if(data.tokens.some(t=>t.exam)) sections.push(h("small",{class:"quiet"},"真题标记表示原形出现在选项里，不代表正确答案或官方词级。"));
+    if([...main,...rest].some(t=>t.exam)) sections.push(h("small",{class:"quiet"},"真题标记表示原形出现在选项里，不代表正确答案或官方词级。"));
     body.replaceChildren(...sections);
   }
-  draw(focus());
-  return h("div",{class:"study-focus"},h("div",{class:"study-cap"},h("strong",{},"精读重点"),modePicker(draw)),body,credits(data));
+  const picker=modePicker(draw);
+  let last="";
+  function refresh() {
+    const signature=JSON.stringify([...data.tokens.map(t=>mastery?.get(wordItem(t))),
+      ...points(source,"all").map(h=>mastery?.get(grammarItem(h)))]);
+    if (signature!==last) {
+      last=signature;
+      const more=body.querySelector("details.focus-more")?.open;
+      draw(picker.value);
+      const next=body.querySelector("details.focus-more");
+      if (more && next) next.open=true;
+    }
+  }
+  refresh();
+  const stop=mastery?.subscribe(()=>{
+    if (body.isConnected===false) stop();
+    else refresh();
+  },context.signal);
+  return h("div",{class:"study-focus"},h("div",{class:"study-cap"},h("strong",{},"精读重点"),picker),
+    body,mastery&&h("div",{class:"mastery-hint"},"太简单就点「已掌握」，以后全库隐藏。 ",
+      h("a",{href:"#/mastery"},"管理学习偏好")),credits(data));
 }
 
 function readOnlyLine(token) {
@@ -119,22 +146,24 @@ function readOnlyLine(token) {
     examLink(token)),listen(token.lemma,"听读 "+token.lemma));
 }
 
-function offlinePanel(doc,segment) {
+function offlinePanel(context,doc,segment) {
   const box=h("section",{class:"study-detail",hidden:true});
   const toggle=button("精读",()=>{
     box.hidden=!box.hidden;
+    if(context.view) context.view.expandedStudy=box.hidden?null:segment.index;
     toggle.setAttribute("aria-expanded",String(!box.hidden));
     toggle.textContent=box.hidden?"精读":"收起精读";
     if(box.hidden) return;
     const data=doc.explanations?.[segment.index] || {tokens:[]};
     box.replaceChildren(h("div",{class:"study-cap"},"离线精读",listen(segment.source,"听读本段")),
-      languagePanel(segment.source,data,readOnlyLine,true));
+      languagePanel(context,segment.source,data,readOnlyLine,true));
   },"quiet-button study-action",{"aria-expanded":"false","aria-label":"离线精读第 "+(segment.index+1)+" 段"});
+  if (context.view?.expandedStudy===segment.index) toggle.click();
   return h("div",{class:"study-actions"},toggle,box);
 }
 
 export function studyActions(context, doc, segment) {
-  if (doc.offline) return offlinePanel(doc,segment);
+  if (doc.offline) return offlinePanel(context,doc,segment);
   const route="documents/"+doc.id;
   const request={revision_id:doc.revision_id,version_id:doc.version_id,index:segment.index};
   const save = extra => context.api(route+"/study",{method:"POST",body:{...request,...extra}});
@@ -184,12 +213,13 @@ export function studyActions(context, doc, segment) {
       add.setAttribute("aria-label",(token.saved?"移除生词 ":"收藏生词 ")+token.lemma);
     }
     paint();
-    return h("li",{},h("div",{},term(token),h("span",{class:"study-gloss"},token.meaning||"暂无释义"),token.familiar&&h("small",{class:"quiet"},"已掌握"),examLink(token)),
+    return h("li",{},h("div",{},term(token),h("span",{class:"study-gloss"},token.meaning||"暂无释义"),examLink(token)),
       h("div",{class:"actions"},listen(token.lemma,"听读 "+token.lemma),add));
   }
   let ready=false;
   const toggle=button("精读",async()=>{
     box.hidden=!box.hidden;
+    if(context.view) context.view.expandedStudy=box.hidden?null:segment.index;
     toggle.setAttribute("aria-expanded",String(!box.hidden));
     toggle.textContent=box.hidden?"精读":"收起精读";
     if(box.hidden||ready)return;
@@ -203,45 +233,52 @@ export function studyActions(context, doc, segment) {
       const data=await context.api(route+"/lookup?"+new URLSearchParams({revision_id:doc.revision_id,index:segment.index}));
       if(!context.active())return;
       if (data.offline) {
-        result.replaceChildren(languagePanel(segment.source,data,readOnlyLine,true));
-      } else result.replaceChildren(languagePanel(segment.source,data,tokenLine));
+        result.replaceChildren(languagePanel(context,segment.source,data,readOnlyLine,true));
+      } else result.replaceChildren(languagePanel(context,segment.source,data,tokenLine));
     }catch(error){
       if(!context.active())return;
       ready=false;result.replaceChildren(feedback(error.message,"error"));
     }
   },"quiet-button study-action",{"aria-label":"精读第 "+(segment.index+1)+" 段","aria-controls":box.id,"aria-expanded":"false"});
+  if (context.view?.expandedStudy===segment.index) toggle.click();
   return h("div",{class:"study-actions"},bookmark,toggle,box);
 }
 
 export async function showStudy(context, documentId) {
-  const search=input({type:"search",maxlength:500,placeholder:"搜单词、读音、例句或笔记","aria-label":"搜索学习本"});
-  const kind=select([["","全部内容"],["word","生词"],["n2","N2 真题词条"],["bookmark","书签与例句"]],"",{"aria-label":"内容类型"});
-  const state=select([["","全部状态"],["learning","学习中"],["mastered","已掌握"]],"",{"aria-label":"掌握状态"});
+  const view=context.view || {};
+  const search=input({type:"search",value:view.search || "",maxlength:500,placeholder:"搜单词、读音、例句或笔记","aria-label":"搜索学习本"});
+  const kind=select([["","全部内容"],["word","生词"],["n2","N2 真题词条"],["bookmark","书签与例句"]],view.kind || "",{"aria-label":"内容类型"});
+  const state=select([["","全部状态"],["learning","学习中"],["mastered","已掌握"]],view.state ?? "learning",{"aria-label":"掌握状态"});
   const list=h("div",{class:"study-list"},loading()), count=h("span",{class:"quiet",role:"status"});
-  let page=0, generation=0, timer, quiz=false, current=[];
+  let page=view.offset || 0, generation=0, timer, quiz=view.quiz || false, current=[];
   const size=12;
   const params=()=>new URLSearchParams({search:search.value.trim(),kind:kind.value,filter:state.value,document_id:documentId||""});
   const exportButton=button("导出当前筛选",()=>operation(context,exportButton,async()=>{
     const items=await entries(context.api,params());
     if(context.active())saveJSON({schema_version:1,items},"学习本.json");
   }));
-  const mode=button("开始自测",()=>{
-    quiz=!quiz; mode.textContent=quiz?"结束自测":"开始自测";
-    mode.setAttribute("aria-pressed",String(quiz));render();
-  },"primary",{"aria-pressed":"false"});
+  const mode=button(quiz?"结束自测":"开始自测",()=>{
+    quiz=!quiz; view.quiz=quiz; mode.textContent=quiz?"结束自测":"开始自测";
+    mode.setAttribute("aria-pressed",String(quiz));
+    if(quiz && state.value!=="learning") {
+      state.value="learning";
+      load(0);
+    } else render();
+  },"primary",{"aria-pressed":String(quiz)});
   const guidance=h("div",{class:"study-cap focus-guide"},h("span",{},"精读重点"),modePicker(()=>render()),
     context.hosted && h("div",{class:"actions"},
-      h("a",{href:"/jlpt/?level=N3#drill/weak"},"N3 薄弱项"),h("a",{href:"/jlpt/?level=N2&section=vocabulary#practice"},"N2 词汇"),
-      h("a",{href:"/jlpt/?level=N2&section=grammar#practice"},"N2 语法")));
+      h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N3#drill/weak"},"N3 薄弱项"),h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N2&section=vocabulary#practice"},"N2 词汇"),
+      h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N2&section=grammar#practice"},"N2 语法")));
   context.root.replaceChildren(pageTitle(documentId?"本篇学习本":"学习本","回看日文原句，先回想读音和意思，再揭晓答案。",
-      [...(documentId?[linkButton("返回阅读","#/read/"+documentId)]:[]),exportButton,mode]),
+      [...(documentId?[linkButton("返回阅读","#/read/"+documentId)]:[]),linkButton("学习偏好","#/mastery"),exportButton,mode]),
     guidance,h("div",{class:"study-filters"},search,kind,state),count,list);
   function card(item){
     const link=studyLink(item), target=link ? h("a",{href:link},"回到第 "+(item.index+1)+" 段") : h("span",{},"原文已更新");
-    const prompt=recall(item.source,item.token,focus());
+    const prompt=recall(item.source,item.token,focus(),context.mastery);
     const answer=h("div",{class:"study-answer",hidden:quiz},
       quiz && prompt.answer && h("p",{lang:"ja"},item.source),
-      prompt.hint && h("div",{},h("strong",{},prompt.hint.form),h("p",{},prompt.hint.meaning),h("small",{},prompt.hint.contrast)),
+      prompt.hint && h("div",{},h("strong",{},prompt.hint.form),h("p",{},prompt.hint.meaning),h("small",{},prompt.hint.contrast),
+        feedbackControls(context,grammarItem(prompt.hint),render)),
       item.token&&examLink(item.token),
       item.token&&term(item.token),item.token&&h("p",{},item.token.meaning||"暂无释义"),
       h("p",{lang:"zh-Hans"},item.translation||"收藏时暂无译文"),
@@ -249,10 +286,12 @@ export async function showStudy(context, documentId) {
       item.note&&h("p",{class:"study-note"},item.note),credits(item.credit));
     const reveal=button("看答案",()=>{answer.hidden=!answer.hidden;reveal.textContent=answer.hidden?"看答案":"隐藏答案";reveal.setAttribute("aria-expanded",String(!answer.hidden));},
       "secondary",{"aria-expanded":"false"});
-    const master=button(item.mastered?"再学一次":"已掌握",()=>operation(context,master,async()=>{
-      await context.api("study/"+item.id,{method:"PATCH",body:{expected_seq:item.seq,mastered:!item.mastered}});
-      await load(page);
-    }),"secondary");
+    const master=item.token && context.mastery ?
+      feedbackControls(context,wordItem(item.token),()=>load(page),quiz) :
+      button(item.mastered?"再学一次":"已掌握",()=>operation(context,master,async()=>{
+        await context.api("study/"+item.id,{method:"PATCH",body:{expected_seq:item.seq,mastered:!item.mastered}});
+        await load(page);
+      }),"secondary");
     const edit=h("div",{hidden:true,class:"study-edit"});
     const note=h("textarea",{rows:3,maxlength:2000,"aria-label":"修改笔记"});
     note.value=item.note;
@@ -279,10 +318,16 @@ export async function showStudy(context, documentId) {
       return;
     }
     const navigation=pager(page,size,total,next=>load(next,true));
-    list.replaceChildren(...current.map(card),...[navigation].filter(Boolean));
+    const visible=current.filter(item=>{
+      if(!item.token || (!quiz && state.value!=="learning")) return true;
+      return (context.mastery?.get(wordItem(item.token)) || (item.mastered?"known":"normal"))!=="known";
+    });
+    list.replaceChildren(...visible.map(card),...[navigation].filter(Boolean));
+    if(!visible.length) list.append(feedback("这页的词都已掌握。"));
   }
   let total=0;
   async function load(offset,scroll=false){
+    Object.assign(view,{search:search.value,kind:kind.value,state:state.value,offset});
     const ticket=++generation,query=params();
     query.set("offset",offset);query.set("limit",size);
     try{
@@ -299,7 +344,15 @@ export async function showStudy(context, documentId) {
     }
   }
   search.addEventListener("input",()=>{clearTimeout(timer);++generation;timer=setTimeout(()=>load(0),220);});
-  for(const control of [kind,state])control.addEventListener("change",()=>{clearTimeout(timer);load(0);});
+  for(const control of [kind,state])control.addEventListener("change",()=>{
+    if(quiz && state.value!=="learning") {
+      view.quiz=quiz=false;
+      mode.textContent="开始自测";
+      mode.setAttribute("aria-pressed","false");
+    }
+    clearTimeout(timer);
+    load(0);
+  });
   context.signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
-  await load(0);
+  await load(page);
 }

@@ -26,6 +26,7 @@ export async function openBooks(mode, credential) {
   if (!globalThis.indexedDB) throw new Error("无法使用本机数据库，请允许站点存储。");
   const {scope, key} = await session(mode, credential);
   const packKey = scope + "/sets";
+  const masteryKey = "mastery/" + scope;
   const opening = indexedDB.open("studio-device-books", 1);
   opening.onupgradeneeded = () => opening.result.createObjectStore("books");
   const db = await request(opening);
@@ -52,8 +53,8 @@ export async function openBooks(mode, credential) {
 
   async function read(slot) {
     const packet = await request(db.transaction("books").objectStore("books").get(slot));
-    if (slot===scope) observed=packet?.iv.join(",");
-    if (!packet && (slot === scope || slot === packKey)) return [];
+    if (slot===scope || slot===masteryKey) observed=packet?.iv.join(",");
+    if (!packet && (slot === scope || slot === packKey || slot === masteryKey)) return [];
     try {
       const params = {name: "AES-GCM", iv: packet.iv, additionalData: encoder.encode(slot)};
       const bytes = await crypto.subtle.decrypt(params, key, packet.data);
@@ -78,7 +79,7 @@ export async function openBooks(mode, credential) {
     return task;
   }
 
-  async function commit(apply, verify=false) {
+  async function commit(apply, verify=false, keyToCheck=scope) {
     check();
     const tx = writing = db.transaction("books", "readwrite");
     try {
@@ -92,7 +93,7 @@ export async function openBooks(mode, credential) {
         }
         if (!verify || locks?.request) return write();
         // Without Web Locks, compare the encrypted index nonce inside this write transaction.
-        const latest=store.get(scope);
+        const latest=store.get(keyToCheck);
         latest.onsuccess=()=>{
           if (latest.result?.iv.join(",")!==observed) {
             tx.abort();
@@ -221,6 +222,17 @@ export async function openBooks(mode, credential) {
       return {row: {...row, reading, recent:true}};
     }),
     remove: id => update(id, row => row && {row: null}),
-    clear: () => locked(() => commit(store => store.delete(IDBKeyRange.bound(scope, scope + "\uffff")))),
+    mastery: edit => locked(async()=>{
+      const records = await read(masteryKey);
+      if (!edit) return records;
+      const updated=edit(records);
+      const packet=await seal(masteryKey,encoder.encode(JSON.stringify(updated)));
+      await commit(store=>store.put(packet,masteryKey),true,masteryKey);
+      return updated;
+    }),
+    clear: (forgetMastery=true) => locked(() => commit(store => {
+      store.delete(IDBKeyRange.bound(scope, scope + "\uffff"));
+      if (forgetMastery) store.delete(masteryKey);
+    })),
   };
 }

@@ -1,3 +1,5 @@
+import {wordItem,grammarItem} from "./mastery.js";
+
 // These are teaching priorities, not claims about an official JLPT syllabus.
 const bridge = [
   [/わけ(?:では|じゃ)(?:なかった|ありません|ない)/,"わけではない","并非……。先找前面的判断，否定它完全成立。","和「わけがない」不同，后者表示根本不可能。"],
@@ -35,34 +37,39 @@ const review = [
   [/ところだった|ところでした/,"ところだった","差点发生，或当时正处在某个阶段。","前面有「危うく」时常表示险些发生。"],
 ];
 
-export function points(source,mode="bridge") {
+export function points(source,mode="bridge",mastery) {
   const levels=mode==="review"?[review,bridge]:[bridge,review];
   const hits=[];
   for (const group of levels) {
     for (const [pattern,form,meaning,contrast] of group) {
       const found=pattern.exec(source);
       if (!found || hits.some(hit=>hit.start<found.index+found[0].length && found.index<hit.start+hit.match.length)) continue;
-      hits.push({start:found.index,match:found[0],form,meaning,contrast,
+      const identity=form.includes("・") ? found[0] : form;
+      hits.push({start:found.index,match:found[0],form,identity,meaning,contrast,
         label:group===bridge?"进阶辨析":"基础巩固"});
-      if (hits.length===3 && mode!=="all") return hits;
     }
   }
-  return hits;
+  const state=hint=>mastery?.get(grammarItem(hint));
+  const shown=hits.filter(hint=>state(hint)!=="known")
+    .sort((a,b)=>Number(state(b)==="focus")-Number(state(a)==="focus"));
+  return mode==="all" ? shown : shown.slice(0,3);
 }
 
 const common=new Set("する いる ある なる こと もの の それ これ あれ ここ そこ どこ 私 僕 俺 あなた 彼 彼女 人 自分 一 今 時 日 今日 明日 昨日 家 言う 思う そう 行く 来る 見る 聞く 食べる やる いい 良い 多い 大きい 小さい 何 ない できる くれる もらう しまう です ため よう 本 犬 学校 友達 はい どう もう とても まだ そんな".split(" "));
 
-export function focusWords(tokens,mode="bridge") {
+export function focusWords(tokens,mode="bridge",mastery) {
+  const state=t=>mastery?.get(wordItem(t));
+  tokens=tokens.filter(t=>(state(t) ?? (t.familiar && (mastery || mode!=="all")?"known":"normal"))!=="known");
   if (mode==="all") return {main:tokens,rest:[]};
-  const weight=t=>(t.saved?12:0)+(t.exam && mode==="bridge"?8:0)+(t.text && t.text!==t.lemma?4:0)+
+  const weight=t=>(state(t)==="focus"?50:0)+(t.saved?12:0)+(t.exam && mode==="bridge"?8:0)+(t.text && t.text!==t.lemma?4:0)+
     (t.pos==="副词" || t.pos==="接续词"?2:0)+(t.meaning?1:0);
-  const main=tokens.filter(t=>!t.familiar && (t.saved || t.exam || !common.has(t.lemma)))
+  const main=tokens.filter(t=>state(t)==="focus" || t.saved || t.exam || !common.has(t.lemma))
     .sort((a,b)=>weight(b)-weight(a)).slice(0,mode==="review"?6:4);
   return {main,rest:tokens.filter(t=>!main.includes(t))};
 }
 
-export function recall(source,token,mode="bridge") {
-  const hint=token?null:points(source,mode)[0];
+export function recall(source,token,mode="bridge",mastery) {
+  const hint=token?null:points(source,mode,mastery)[0];
   const answer=token?.text || hint?.match;
   if (!answer || !source.includes(answer)) return {question:source,answer:null,hint:null};
   return {question:source.replaceAll(answer,"〔　　　　〕"),answer,hint};
