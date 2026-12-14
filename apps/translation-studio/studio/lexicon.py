@@ -109,6 +109,8 @@ def _translate(path: Path, words: list) -> None:
 
 def lookup_segment(data_dir: Path, text: str) -> dict:
     """Return first occurrences with dictionary readings, even when the gloss index is absent."""
+    if any(k in text for k in _IDIOMS):
+        return story_vocabulary(data_dir, text, {})
     if not text or len(text.encode("utf-8")) > MAX_SEGMENT_BYTES:
         return {**_CREDITS, "tokens": []}
     try:
@@ -206,6 +208,61 @@ def _occurrences(text: str, tokenizer) -> list:
     return words
 
 
+def _compounds(path: Path, texts, pages):
+    """只合并分词边界完整、确有词条且读音唯一的连续汉字。"""
+    candidates = set()
+    for text, words in zip(texts, pages):
+        ends = {w["start"]+len(w["text"]) for w in words}
+        for word in words:
+            start = word["start"]
+            for size in (6,5,4):
+                if len(word["text"])>=size or start+size not in ends:
+                    continue
+                term = text[start:start+size]
+                if all("一"<=ch<="鿿" or ch=="々" for ch in term):
+                    candidates.add(term)
+    if not candidates:
+        return pages
+    terms = {}
+    flags = apsw.SQLITE_OPEN_READONLY | apsw.SQLITE_OPEN_NOFOLLOW | apsw.SQLITE_OPEN_URI
+    try:
+        with closing(apsw.Connection(path.absolute().as_uri()+"?immutable=1",flags=flags)) as db:
+            for term in sorted(candidates,key=lambda s:(-len(s),s)):
+                rows = list(db.execute("SELECT kana,meaning FROM words WHERE term=? ORDER BY priority DESC", (term,)))
+                if rows and _KANA.fullmatch(rows[0][0]) and len({k for k,_ in rows})==1:
+                    terms[term] = rows[0]
+    except (apsw.Error,OSError):
+        return pages
+    if not terms:
+        return pages
+    return [apply_terms(text,words,terms,compound=True) for text,words in zip(texts,pages)]
+
+
+def _whole_ruby(row):
+    spans = row["spans"]
+    if not spans:
+        return
+    fixes = {w["start"]:w for w in row["words"] if w["pos"] in {"四字熟语","复合词","作品用语"}}
+    if not fixes:
+        return
+    merged, offset, skip = [],0,0
+    ends = set()
+    for span in spans:
+        offset += len(span["text"])
+        ends.add(offset)
+    offset = 0
+    for span in spans:
+        word = fixes.get(offset)
+        if offset>=skip:
+            if word and offset+len(word["text"]) in ends:
+                merged.append({"text":word["text"],"reading":word["spoken"]})
+                skip = offset+len(word["text"])
+            else:
+                merged.append(span)
+        offset += len(span["text"])
+    row["spans"] = merged
+
+
 def tap_words(data_dir: Path, texts: list[str]) -> list[list[dict]]:
     """One dictionary connection and one lookup per distinct lexeme for the whole page."""
     from .jlpt import evidence, lookup
@@ -242,7 +299,8 @@ def tap_words(data_dir: Path, texts: list[str]) -> list[list[dict]]:
                     word["gloss_kind"] = unique[key][0]["gloss_kind"]
             if ref := evidence(refs, word["lemma"]):
                 word["exam"] = ref
-    return [[word for word, _ in page] for page in pages]
+    words = [[word for word, _ in page] for page in pages]
+    return _compounds(data_dir / "lexicon.sqlite3", texts, words)
 
 
 # Story-specific senses are applied only to novels carrying the corresponding fandom tag.
@@ -267,7 +325,16 @@ def story_terms(metadata: dict) -> dict:
     return {}
 
 
-def apply_terms(text: str, words: list[dict], terms: dict) -> list[dict]:
+_IDIOMS = {
+    "瞠目結舌": ("どうもくけつぜつ", "惊得瞪大眼睛，说不出话。瞠目（どうもく）＋結舌（けつぜつ）。"),
+    "一目瞭然": ("いちもくりょうぜん", "一看就明白，清清楚楚。"),
+    "呆然自失": ("ぼうぜんじしつ", "惊呆了，一时回不过神。"),
+    "半信半疑": ("はんしんはんぎ", "将信将疑。"),
+}
+
+
+def apply_terms(text: str, words: list[dict], terms: dict, *, compound=False) -> list[dict]:
+    terms = {k:v for k,v in terms.items() if k in text} | {k:v for k,v in _IDIOMS.items() if k in text}
     if not terms:
         return words
     result = []
@@ -282,14 +349,15 @@ def apply_terms(text: str, words: list[dict], terms: dict) -> list[dict]:
             continue
         reading, meaning = terms[name]
         result.append(dict(start=start, text=name, lemma=name, reading=reading, spoken=reading,
-                           pos="作品用语", meaning=meaning))
+                           pos="四字熟语" if name in _IDIOMS else "复合词" if compound else "作品用语",
+                           meaning=meaning, uncommon=not compound, gloss_kind="compound" if compound else "term"))
         end = start + len(name)
     return result
 
 
 def story_vocabulary(root: Path, text: str, terms: dict) -> dict:
     words = apply_terms(text, tap_words(root, [text])[0], terms)
-    return {**_CREDITS, "tokens": [w for w in words if w["pos"] in _POS.values() or w["pos"]=="作品用语"]}
+    return {**_CREDITS, "tokens": [w for w in words if w["pos"] in _POS.values() or w["pos"] in {"四字熟语","复合词","作品用语"}]}
 
 
 def add_tap_words(data_dir: Path, source: dict, page: dict, common_kanji: frozenset[str]) -> dict:
@@ -297,9 +365,10 @@ def add_tap_words(data_dir: Path, source: dict, page: dict, common_kanji: frozen
     terms = story_terms(source.get("metadata", {}))
     for row, text, words in zip(page["segments"], texts, tap_words(data_dir, texts)):
         row["words"] = apply_terms(text, words, terms)
+        _whole_ruby(row)
         for word in row["words"]:
             if common_kanji and any("一" <= c <= "鿿" and c not in common_kanji for c in word["lemma"]):
                 word["uncommon"] = True
     page["dictionary"] = _CREDITS
-    page["word_version"] = 2
+    page["word_version"] = 3
     return page

@@ -71,7 +71,7 @@ export async function cacheBook(books,initial,api) {
 function controls(context,initial,ready) {
   const {books,shell} = context.device;
   const status = h("small",{role:"status"},"正在保存全文…");
-  const home = () => initial.offline ? null : h("a",{href:"#/offline"},"离线书架");
+  const home = () => initial.offline ? null : h("a",{href:"#/library"},"作品库");
   const row = h("div",{class:"device-controls"},status);
   if (!initial.offline) row.prepend(home());
   async function draw() {
@@ -171,7 +171,7 @@ export async function openReader(context,id,query) {
     const offset=Number(query.get("offset"));
     const limit=Number(query.get("limit"));
     const cachedPage=cached?.revision_id===initial.revision_id && cached.annotations?.[offset];
-    if (reading && cachedPage?.word_version===2 && cachedPage.limit===limit && cachedPage.segments.every(s=>Array.isArray(s.words))) return cachedPage;
+    if (reading && cachedPage?.word_version===3 && cachedPage.limit===limit && cachedPage.segments.every(s=>Array.isArray(s.words))) return cachedPage;
     if (!local || (reading && !context.disconnected && navigator.onLine!==false)) {
       try {
         const result = await api(route,{...options,timeout:reading?10000:2500});

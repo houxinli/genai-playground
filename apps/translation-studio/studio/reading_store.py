@@ -1,6 +1,7 @@
 """私人书架与学习记录。与翻译队列及不可变作品文件分开保存。"""
 import json
 import secrets
+from datetime import datetime, timezone
 from contextlib import contextmanager
 
 import apsw
@@ -17,6 +18,13 @@ def lookup_segment(root, source):
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS book_marks(id TEXT PRIMARY KEY,body TEXT NOT NULL,deleted INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS reading_history(
+    document_id TEXT, revision_id TEXT, position INTEGER, fraction REAL, updated_at TEXT,
+    UNIQUE(document_id,revision_id,updated_at)
+);
+CREATE TABLE IF NOT EXISTS reading_explanations(id TEXT PRIMARY KEY, body TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS reading_requests(at TEXT);
 CREATE TABLE IF NOT EXISTS reading(
     document_id TEXT PRIMARY KEY, revision_id TEXT, position INTEGER, fraction REAL DEFAULT 0,
     finished INTEGER DEFAULT 0, favorite INTEGER DEFAULT 0, updated_at TEXT, seq INTEGER DEFAULT 0, writer TEXT, ordinal INTEGER DEFAULT 0
@@ -126,20 +134,42 @@ class ReadingStore:
             raise ValidationError("段号不在本文范围内。")
         return doc
 
-    def save(self, document_id, *, revision_id, index, fraction, finished, expected_seq, writer=None, order=0):
+    def save(self, document_id, *, revision_id, index, fraction, finished, expected_seq, writer=None, order=0, read_at=None):
         with self.db(True) as db:
             doc = self._check(document_id, revision_id, index)
-            current = db.execute("SELECT seq,writer,ordinal FROM reading WHERE document_id=?", (document_id,)).fetchone()
+            now = datetime.now(timezone.utc)
+            timestamp = now.isoformat()
+            if read_at is not None:
+                if read_at > now.timestamp()*1000 + 300000:
+                    raise ValidationError("本机时钟超前，请调整系统时间。")
+                timestamp = min(now, datetime.fromtimestamp(read_at/1000, timezone.utc)).isoformat()
+            current = db.execute("SELECT * FROM reading WHERE document_id=?", (document_id,)).fetchone()
             same_writer = current and writer and current["writer"] == writer
-            if ((same_writer and order <= current["ordinal"]) or
-                    (not same_writer and (current["seq"] if current else 0) != expected_seq)):
+            stale = (current["seq"] if current else 0) != expected_seq
+            if same_writer and order <= current["ordinal"]:
+                if read_at is not None:
+                    return self._get(db, doc)
                 raise ConflictError("其他页面已更新进度，请重新打开文章以继续。")
+            if stale and not same_writer:
+                if (read_at is None or not current or current["revision_id"] != revision_id or
+                        not current["updated_at"] or expected_seq > current["seq"]):
+                    raise ConflictError("其他页面已更新进度，请重新打开文章以继续。")
+                local_loses = current["updated_at"] >= timestamp
+                losing = (index, fraction, timestamp) if local_loses else (
+                    current["index"], current["fraction"], current["updated_at"])
+                db.execute("""INSERT OR IGNORE INTO reading_history
+                            (document_id,revision_id,position,fraction,updated_at) VALUES(?,?,?,?,?)""",
+                           (document_id, revision_id, *losing))
+                db.execute("DELETE FROM reading_history WHERE rowid IN (SELECT rowid FROM reading_history "
+                           "ORDER BY updated_at DESC LIMIT -1 OFFSET 150)")
+                if local_loses:
+                    return self._get(db, doc) | {"conflict":True}
             db.execute("""INSERT INTO reading(document_id,revision_id,position,fraction,finished,updated_at,seq,writer,ordinal)
                           VALUES(?,?,?,?,?,?,1,?,?) ON CONFLICT(document_id) DO UPDATE SET
                           revision_id=excluded.revision_id, position=excluded.position, fraction=excluded.fraction,
                           finished=excluded.finished, updated_at=excluded.updated_at, seq=reading.seq+1,
                           writer=excluded.writer, ordinal=excluded.ordinal""",
-                       (document_id, revision_id, index, fraction, finished, utc_now(), writer, order))
+                       (document_id, revision_id, index, fraction, finished, timestamp, writer, order))
             return self._get(db, doc)
 
     def bookmarks(self, doc):

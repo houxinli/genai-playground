@@ -27,6 +27,7 @@ export function progressQueue(books, api, notify, storage = localStorage) {
 
   async function deliver(id, record, serialized) {
     const {readAt,...body}=record;
+    if(Number.isFinite(readAt))body.read_at=Math.floor(readAt);
     const current = () => storage.getItem(prefix + id) === serialized;
     const endpoint = "documents/" + id;
     const local = {...body,seq:body.expected_seq,pending:true};
@@ -34,7 +35,8 @@ export function progressQueue(books, api, notify, storage = localStorage) {
       if (globalThis.navigator?.onLine === false) throw {status:0};
       const saved = await api(endpoint + "/reading", {method:"PUT",body,keepalive:true,timeout:2200});
       if (current()) {
-        await books.touch(id,saved,readAt || 0).catch(()=>{});
+        if(saved.conflict)notify("另一个设备的进度较新，原位置已保留在目录的标注中。");
+        await books.touch(id,saved,Date.parse(saved.updated_at) || readAt || 0).catch(()=>{});
         if (current()) remove(id);
       }
       return saved;

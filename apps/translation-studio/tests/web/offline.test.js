@@ -80,7 +80,7 @@ test("older summaries, pending reads and unread works rank by reading only",()=>
   assert.match(coverArt(old.id).src,/^data:image\/svg\+xml/);
 });
 
-test("replaying a pending progress save uses original reading time and no extra server fields",async()=>{
+test("replaying a pending progress save uses original reading time and only sends the server timestamp field",async()=>{
   const data=new Map();
   const storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k),
     get length(){return data.size;},key:i=>[...data.keys()][i]};
@@ -93,7 +93,7 @@ test("replaying a pending progress save uses original reading time and no extra 
   assert.ok(at>0);
   when=0;
   await progressQueue(books,async(_,options)=>{
-    assert.deepEqual(options.body,body);
+    assert.deepEqual(options.body,{...body,read_at:Math.floor(at)});
     return {...body,seq:2};
   },()=>{},storage).drain();
   assert.equal(when,at);

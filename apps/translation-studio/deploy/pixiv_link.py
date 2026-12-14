@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -198,9 +199,26 @@ def sync(api, task, rpc, *, delay=1.0):
         tsunade=count[TOPICS[0]],tawawa=count[TOPICS[1]])
 
 
+def copy_once(source, dest, data):
+    """私有临时文件落盘后原子创建副本，目标已存在时绝不替换。"""
+    if dest.parent.is_symlink() or source.is_symlink():
+        raise OSError()
+    with tempfile.NamedTemporaryFile(dir=dest.parent) as staged:
+        os.fchmod(staged.fileno(),0o600)
+        staged.write(data)
+        staged.flush()
+        os.fsync(staged.fileno())
+        try:
+            os.link(staged.name,dest)
+        except FileExistsError:
+            return False
+    return True
+
+
 def login(folder):
     from pixivpy3 import AppPixivAPI
-    config=folder/"pixiv-config.json"
+    target=config=folder/"pixiv-config.json"
+    request=folder/"copy-once"
     if not config.is_file():
         config=Path.home()/"Documents/dev/github/houxinli/genai-playground/tasks/translation/data/config.json"
     def blocked(*_):
@@ -208,9 +226,14 @@ def login(folder):
     signal.signal(signal.SIGALRM,blocked)
     signal.alarm(12)
     try:
-        token=json.loads(config.read_text(encoding="utf-8"))["extractor"]["pixiv"]["refresh-token"]
+        data=config.read_bytes()
+        token=json.loads(data.decode("utf-8"))["extractor"]["pixiv"]["refresh-token"]
         if not isinstance(token,str) or not token.strip():
             raise ValueError()
+        if config!=target and request.is_file():
+            if not copy_once(config,target,data):
+                raise OSError()
+            request.unlink(missing_ok=True)
     except (OSError,ValueError,KeyError,TypeError):
         raise CandidateError("config") from None
     finally:

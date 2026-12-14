@@ -152,7 +152,7 @@ export function quickStudy(context,doc,line,refresh) {
       h("span",{class:"tap-head"},h("strong",{lang:"ja"},token.text),
         reading&&h("span",{lang:"ja"},reading),token.pos&&h("small",{},token.pos),
         listen(token.text,"听读 "+token.text)),
-      label&&h("small",{lang:"ja"},label),grammarLine,wordLine,controls,more,
+      token.text==="瞠目結舌" && h("a",{href:"https://yoji.jitenon.jp/yojig/3464",target:"_blank",rel:"noopener noreferrer"},"核对整词读音 · 四字熟语辞典"),label&&h("small",{lang:"ja"},label),grammarLine,wordLine,controls,more,
     ].filter(Boolean));
     fit(current);
   }

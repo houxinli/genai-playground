@@ -15,7 +15,7 @@ export function transferStatus(context,offline=false) {
       h("small",{},state.name));
     const tools=h("div",{class:"actions"},
       state.active ? button("暂停",transfers.pause,"secondary") : button("收起",transfers.dismiss,"quiet-button"),
-      !offline && linkButton("离线书架","#/offline","quiet-button"));
+      !offline && linkButton("书架","#/offline","quiet-button"));
     const bar=h("progress",{max:state.total,value:state.done,"aria-label":"离线保存进度"});
     slot.replaceChildren(labels,tools,bar);
     if (state.message) slot.append(h("small",{role:"status"},state.message));
@@ -55,7 +55,7 @@ export async function offerPack(context,filters,prior=null) {
       h("div",{class:"pack-summary"},h("strong",{},total+" 篇")," · 包含全部结果页",
         h("p",{}, "本机可复用 "+(total-missing)+" 篇，需下载 "+missing+" 篇。")),
       h("p",{},"保存日文全文和已发布的中文译文，读音保留已加载的页面。合集不占用固定名额。"),
-      h("small",{class:"quiet"},"下载时请保持网页打开。可以切换工作台页面，中断后到离线书架继续。退出登录会清空本机副本。"),
+      h("small",{class:"quiet"},"下载时请保持网页打开。可以切换工作台页面，中断后到书架继续。退出登录会清空本机副本。"),
     ];
     if (removed) info.push(feedback("本次更新将从合集中移出 "+removed+" 篇。未固定且没有其他引用的副本将从本机移除。"));
     if (missing>=50) info.push(feedback("本次下载篇数较多，建议连接 Wi-Fi。"));

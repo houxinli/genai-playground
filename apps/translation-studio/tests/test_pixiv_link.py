@@ -1,6 +1,17 @@
 
 import pytest
 
+
+def test_requested_local_copy_is_private_and_does_not_overwrite(tmp_path):
+    from deploy import pixiv_link
+    source=tmp_path/"source.json"
+    dest=tmp_path/"private.json"
+    source.write_bytes(b"original")
+    pixiv_link.copy_once(source,dest,b"original")
+    assert dest.read_bytes()==b"original" and dest.stat().st_mode & 0o777==0o600
+    pixiv_link.copy_once(source,dest,b"later")
+    assert dest.read_bytes()==b"original"
+
 from studio.jobs import JobQueue
 from studio.library import Library
 from studio.catalog import Catalog

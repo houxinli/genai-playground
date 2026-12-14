@@ -1,0 +1,64 @@
+.book-sheet {
+  color:var(--ink); background:var(--paper); border:0; border-radius:18px;
+  box-shadow:0 12px 70px #11271640; padding:0; width:min(36rem,95vw); max-height:85dvh;
+  overscroll-behavior:contain;
+}
+.book-sheet[open] { display:flex; flex-direction:column; }
+body:has(.book-sheet[open]) {overflow:hidden;}
+.book-sheet::backdrop { background:#091d1980; }
+.book-toc-head { padding:1rem 1.15rem 0; border-bottom:1px solid var(--line); }
+.book-sheet-title,.mark-row,.book-next,.range-tools,.book-query,.resume-hint {
+  display:flex; align-items:center; justify-content:space-between; gap:.55rem;
+}
+.book-nav-tabs {display:flex; gap:1rem;}
+.book-nav-tabs .button {border-radius:0; padding-inline:.2rem;}
+.book-nav-tabs [aria-pressed=true] {border-bottom:3px solid var(--green);color:var(--green);font-weight:700;}
+.book-sheet-title>strong {min-width:0; text-overflow:ellipsis; white-space:nowrap;overflow:hidden;}
+.book-sheet-title button {flex-shrink:0;}
+.book-toc-list {overflow:auto; padding:.8rem 1rem max(1rem,env(safe-area-inset-bottom));overscroll-behavior:contain;}
+.book-toc-list small,.chapter-badge,.phrase-menu small,.mark-jump small {color:var(--muted);font-size:.8rem;}
+.book-sheet :is(.chapter-row,.mark-jump) {
+  width:100%; display:grid; gap:.65rem; padding:.85rem .55rem; color:var(--ink); border:0;
+  background:transparent; text-align:left; font-weight:450; font-size:1rem; white-space:normal;
+  grid-template-columns:2ch minmax(0,1fr) auto; border-radius:0; border-bottom:1px solid var(--line);
+  overflow-wrap:anywhere; line-height:1.6;
+}
+.book-sheet .chapter-row>span:first-child {color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;}
+.book-sheet .chapter-row[aria-current=true],.book-sheet :is(.chapter-row,.mark-jump):hover {
+  background:var(--green-bg);color:var(--green-dark);
+}
+.book-sheet .mark-jump {display:flex;flex-direction:column;align-items:stretch;gap:.2rem;}
+.mark-row .mark-jump {flex:1;min-width:0;}
+.mark-jump>span {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.book-query input {font-size:16px; min-width:0; flex:1;}
+.book-next,.resume-hint {margin:.85rem 0; flex-wrap:wrap;}
+.book-next .button {padding-inline:.55rem;}
+.chapter-flag { border-inline-start:3px solid #c26c43; padding-inline-start:.55rem; }
+.reader-line {color:inherit;background:transparent;text-decoration:underline;text-decoration-color:#bd873c;text-underline-offset:.26em;text-decoration-thickness:.11em;}
+.phrase-menu {font-family:inherit;font-size:1rem;line-height:1.6; margin:.75rem 0 1.2rem; padding:.85rem;
+ background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:13px;scroll-margin-top:12rem;}
+.phrase-menu blockquote {margin:.45rem 0;padding:.6rem .8rem;background:var(--green-bg);
+ color:var(--green-dark);font-size:1.07rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:20vh;overflow:auto;}
+.range-tools {gap:.25rem; flex-wrap:wrap; margin-block:.35rem;}
+.range-tools .button {flex:1; padding-inline:.38rem;font-size:.91rem;min-height:42px;}
+.phrase-result {white-space:pre-wrap;overflow-wrap:anywhere;}
+.phrase-result>div {display:grid;grid-template-columns:2.3rem 1fr;gap:.6rem;padding-block:.65rem;border-top:1px solid var(--line);}
+.phrase-result strong {color:var(--green);font-size:.92rem;}
+.phrase-result small {display:block;padding-block:.6rem;}
+@media(pointer:coarse) {
+ .reader-ja,.reader-ja .tap-word,.reader-ja ruby { -webkit-touch-callout:none; -webkit-user-select:none;user-select:none; }
+ .reader-ja .tap-panel,.phrase-menu { -webkit-user-select:text;user-select:text; }
+}
+@media(max-width:730px) {
+ .book-sheet {margin:auto auto 0;max-width:none; width:100%;border-radius:18px 18px 0 0;}
+ .book-sheet[open] {height:min(76dvh,42rem);}
+ .reader-shell .reader-toolbar .button {padding-inline:.4rem;font-size:.86rem;}
+ .reader-shell .reader-toolbar .reader-position {font-size:.78rem;}
+ .reader-toolbar .reader-languages {gap:0;}
+ .reader-toolbar .reader-reading-status:empty {display:none;}
+ .reader-toolbar .reader-hints:has(.reader-sync-error[hidden]) {row-gap:0;}
+}
+@media(max-width:380px) {
+ .reader-shell .reader-toolbar .button {padding-inline:.26rem;font-size:.8rem;}
+ .range-tools .button {font-size:.84rem;}
+}
