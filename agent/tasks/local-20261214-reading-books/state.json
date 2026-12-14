@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261214-reading-books",
+  "title": "整书阅读与短语精读",
+  "status": "active",
+  "branch": "feat/studio-reading-books",
+  "objective": "跨端同步、离线续读、章节导航和按需精读",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261214-reading-books",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/26-reading-books.md",
+      "purpose": "书架、章节、进度与选区学习",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "可离线的整书阅读",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "分书排序、目录与跨章搜索",
+        "断网重开、冲突处理、标注与词句精读"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "上线验证与外部连接",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "核验目录、匿名隔离、选区精读、Pixiv 本机配置状态"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "acceptance": [
+      "核验目录、匿名隔离、选区精读、Pixiv 本机配置状态"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "307 Python and 92 Node tests passed",
+        "timestamp": "2026-12-14T16:45:00.440174+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-14T16:45:00.440174+00:00"
+      },
+      {
+        "command": "Two WebKit-sized mobile and desktop Chromium contexts",
+        "status": "passed",
+        "summary": "Local test book, whole-book download, search, long press, highlights, offline restart and cross-device resume. Simulated model output.",
+        "timestamp": "2026-12-14T16:45:00.440174+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-reading-books-tests",
+    "timestamp": "2026-12-14T16:45:00.440174+00:00",
+    "agent": "codex",
+    "observed_head": "53f676b353f73ebf1b749612796d52fd1448ee5e",
+    "summary": "Whole-book navigation, marks, sync, compound lookup and explicit explanations pass local tests."
+  },
+  "next_task": null
+}
