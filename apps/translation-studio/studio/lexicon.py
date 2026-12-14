@@ -100,3 +100,149 @@ def lookup_segment(data_dir: Path, text: str) -> dict:
         except (apsw.Error, OSError):
             pass
     return {**_CREDITS, "tokens": [word for word, _, _ in words]}
+
+_PARTICLES = {
+    "は": "提示话题，或把这一项和其他情况对比。", "が": "标出主语或焦点。接在句末也可能表示转折或留有余地。",
+    "を": "标出动作的对象，也可表示经过或离开的地点。", "に": "标出到达点、对象、存在地点或时间。",
+    "へ": "表示移动或行动的方向。", "で": "表示动作发生的地点、手段、原因或范围。",
+    "の": "连接名词，也可以让前面的内容名词化。", "と": "常引出引用内容、共同参与者或条件。",
+    "も": "也、连……都。结合否定时留意是否表示全盘否定。", "から": "表示起点或理由。",
+    "まで": "表示终点、时限或意外的范围。", "って": "口语中常用来引用，或提出话题。",
+    "だけ": "限定范围，只有……。", "しか": "与否定呼应，表示只有……。",
+    "なんて": "举出例子，往往还带有惊讶、轻视或自谦。", "ほど": "表示程度或比较的基准。",
+    "ながら": "同时做两件事，或表示虽然……却……。结合后半句判断。", "のに": "表示与预期相反，也可能表示用途。",
+    "より": "标出比较基准或起点。", "など": "列举例子，语气上也可能是轻视或自谦。",
+    "様": "接在人名后表示敬意。", "さん": "接在人名或身份后表示礼貌。",
+    "ばかり": "表示限定、反复发生或刚刚做完，注意前面的接续。",
+    "て": "连接前后动作，也常与后面的补助动词一起表示状态。", "ので": "说明原因或理由。",
+    "けど": "表示转折或铺垫，也可以让语气更委婉。", "か": "疑问、不确定或选择。",
+    "ね": "向对方确认或寻求共鸣。", "よ": "把信息或自己的判断明确告诉对方。",
+}
+
+
+def _occurrences(text: str, tokenizer) -> list:
+    """Keep repeated surfaces and Unicode code-point offsets for direct selection."""
+    if not text or len(text.encode("utf-8")) > MAX_SEGMENT_BYTES:
+        return []
+    morphs = tokenizer.tokenize(text)
+    words = []
+    i = 0
+    while i < len(morphs):
+        token = morphs[i]
+        start = i
+        i = _inflection_end(morphs, i)
+        pos = token.part_of_speech()[0]
+        if pos in {"空白", "補助記号", "記号"}:
+            continue
+        surface = text[token.begin():morphs[i-1].end()]
+        lemma = token.dictionary_form() or surface
+        try:
+            reading = _lemma_reading(token, tokenizer)
+        except (ValueError, RuntimeError):
+            reading = ""
+        spoken = _hiragana("".join(morphs[k].reading_form() for k in range(start, i)))
+        if pos == "助詞":
+            spoken = {"は":"わ","へ":"え","を":"お"}.get(surface, spoken)
+        label = _POS.get(pos, {"助詞":"助词", "助動詞":"助动词", "接尾辞":"后缀", "接頭辞":"前缀"}.get(pos,"词语"))
+        word = dict(text=surface, start=token.begin(), lemma=lemma, pos=label,
+                    reading=reading if _KANA.fullmatch(reading) else "",
+                    spoken=spoken if _KANA.fullmatch(spoken) else "",
+                    meaning=_PARTICLES.get(surface, "") if pos in {"助詞", "接尾辞"} else "")
+        words.append((word, token.normalized_form(), pos))
+    return words
+
+
+def tap_words(data_dir: Path, texts: list[str]) -> list[list[dict]]:
+    """One dictionary connection and one lookup per distinct lexeme for the whole page."""
+    from .jlpt import evidence, lookup
+    from .readings import MAX_PAGE_CHARACTERS
+    refs = lookup(data_dir)
+    budget = MAX_PAGE_CHARACTERS
+    pages, unique = [], {}
+    for text in texts:
+        page = []
+        pages.append(page)
+        if len(text) > budget:
+            continue
+        budget -= len(text)
+        try:
+            with locked_tokenizer() as tokenizer:
+                entries = _occurrences(text, tokenizer)
+        except Exception:
+            continue
+        for word, normalized, pos in entries:
+            key = (word["lemma"], word["reading"], normalized, pos)
+            page.append((word, key))
+            if not word["meaning"] and word["reading"]:
+                unique.setdefault(key, (word, normalized, pos))
+    if unique:
+        try:
+            _translate(data_dir / "lexicon.sqlite3", list(unique.values()))
+        except (apsw.Error, OSError):
+            pass
+    for page in pages:
+        for word, key in page:
+            if key in unique:
+                word["meaning"] = unique[key][0]["meaning"]
+            if ref := evidence(refs, word["lemma"]):
+                word["exam"] = ref
+    return [[word for word, _ in page] for page in pages]
+
+
+# Story-specific senses are applied only to novels carrying the corresponding fandom tag.
+_NINJA_TERMS = {
+    "綱手": ("つなで", "纲手，木叶的第五代火影。"),
+    "自来也": ("じらいや", "自来也，木叶三忍之一。"),
+    "カカシ": ("かかし", "卡卡西，木叶忍者。"),
+    "火影": ("ほかげ", "火影，木叶村首领的称号。"),
+    "大蛇丸": ("おろちまる", "大蛇丸，木叶三忍之一。"),
+    "ナルト": ("なると", "鸣人。"),
+    "シズネ": ("しずね", "静音，纲手的弟子。"),
+    "木ノ葉": ("このは", "木叶村。"),
+}
+
+
+def story_terms(metadata: dict) -> dict:
+    labels = metadata.get("tags", [])
+    if isinstance(labels, str):
+        labels = labels.split(",")
+    if isinstance(labels, list) and any(str(t).strip() in ("NARUTO", "NARUTO疾風伝", "火影忍者") for t in labels):
+        return _NINJA_TERMS
+    return {}
+
+
+def apply_terms(text: str, words: list[dict], terms: dict) -> list[dict]:
+    if not terms:
+        return words
+    result = []
+    end = 0
+    for word in words:
+        start = word["start"]
+        if start < end:
+            continue
+        name = next((term for term in terms if text.startswith(term, start)), None)
+        if not name or any(t["start"] < start+len(name) < t["start"]+len(t["text"]) for t in words):
+            result.append(word)
+            continue
+        reading, meaning = terms[name]
+        result.append(dict(start=start, text=name, lemma=name, reading=reading, spoken=reading,
+                           pos="作品用语", meaning=meaning))
+        end = start + len(name)
+    return result
+
+
+def story_vocabulary(root: Path, text: str, terms: dict) -> dict:
+    words = apply_terms(text, tap_words(root, [text])[0], terms)
+    return {**_CREDITS, "tokens": [w for w in words if w["pos"] in _POS.values() or w["pos"]=="作品用语"]}
+
+
+def add_tap_words(data_dir: Path, source: dict, page: dict, common_kanji: frozenset[str]) -> dict:
+    texts = [source["segments"][row["index"]]["source"] for row in page["segments"]]
+    terms = story_terms(source.get("metadata", {}))
+    for row, text, words in zip(page["segments"], texts, tap_words(data_dir, texts)):
+        row["words"] = apply_terms(text, words, terms)
+        for word in row["words"]:
+            if common_kanji and any("一" <= c <= "鿿" and c not in common_kanji for c in word["lemma"]):
+                word["uncommon"] = True
+    page["dictionary"] = _CREDITS
+    return page

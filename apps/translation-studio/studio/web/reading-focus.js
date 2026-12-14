@@ -32,17 +32,23 @@ const review = [
   [/ようとし(?:た|て|なかった|ない)/,"ようとする","接在意志形后时，常表示正要做或试图做某事。","找出动作是否真的完成，注意后面是否发生打断。"],
   [/かもしれ(?:ない|なかった|ません)/,"かもしれない","也许如此，保留其他可能。","和「に違いない」相比，说话人的把握更小。"],
   [/うちに(?=[、，])|ないうちに/,"うちに","趁某个状态还在，或在这段时间里发生变化。","根据后半句判断是主动把握机会，还是不知不觉的变化。"],
+  [/ずに(?=[^は]|$)/,"ずに","没做前一件事就做了后面的事。","接动词ない形去掉ない，する 变成 せずに。留意「ずにはいられない」是另一种表达。"],
+  [/ながらも/,"ながらも","虽然如此，却仍然……。","和「食べながら読む」中表示同时进行的ながら区分。"],
+  [/っぽ(?:い|く|かった)/,"っぽい","带有某种倾向、感觉或特征。","常见于口语，注意是否含有评价的语气。"],
+  [/かのように/,"かのように","就像……一样。","前面通常是叙述者提出的一种假想情况。"],
   [/ふりをし(?:て|た|ない)|ふりをする/,"ふりをする","装作某种样子。","找出人物表现出来的样子，再推测实际想法。"],
   [/としても/,"としても","可表示即便假设前项成立，结论仍不变。","接名词时也可能表示作为某种身份。先看接续。"],
   [/ところだった|ところでした/,"ところだった","差点发生，或当时正处在某个阶段。","前面有「危うく」时常表示险些发生。"],
 ];
 
-export function points(source,mode="bridge",mastery) {
+export function points(source,mode="bridge",mastery,range=null) {
   const levels=mode==="review"?[review,bridge]:[bridge,review];
   const hits=[];
   for (const group of levels) {
     for (const [pattern,form,meaning,contrast] of group) {
-      const found=pattern.exec(source);
+      const found=range
+        ? Array.from(source.matchAll(new RegExp(pattern.source,"g"))).find(m=>m.index<range.end && m.index+m[0].length>range.start)
+        : pattern.exec(source);
       if (!found || hits.some(hit=>hit.start<found.index+found[0].length && found.index<hit.start+hit.match.length)) continue;
       const identity=form.includes("・") ? found[0] : form;
       hits.push({start:found.index,match:found[0],form,identity,meaning,contrast,
@@ -55,7 +61,11 @@ export function points(source,mode="bridge",mastery) {
   return mode==="all" ? shown : shown.slice(0,3);
 }
 
-const common=new Set("する いる ある なる こと もの の それ これ あれ ここ そこ どこ 私 僕 俺 あなた 彼 彼女 人 自分 一 今 時 日 今日 明日 昨日 家 言う 思う そう 行く 来る 見る 聞く 食べる やる いい 良い 多い 大きい 小さい 何 ない できる くれる もらう しまう です ため よう 本 犬 学校 友達 はい どう もう とても まだ そんな".split(" "));
+const common=new Set("男の子 女の子 男 女 体 女子 男子 分かる わかる 夏服 冬服 ヶ月 か月 カ月 始まる 生活 高校 高校生 中学 学生 大学 先生 小学校 学年 勉強 制服 母 父 姉 弟 妹 兄 子供 子ども 家族 両親 お母さん お父さん 朝 昼 夜 夕方 前 後 中 外 右 左 上 下 年 月 時間 分 回 少し 休み 夏 冬 秋 春 天気 朝ご飯 食事 部屋 仕事 会社 服 頭 顔 目 耳 手 口 足 心 声 名前 町 駅 車 電車 道 水 雨 金 お金 一緒 一番 女の人 男の人 友人 大人 彼ら 今日 明日 昨日 私たち あたし あいつ 俺たち みんな 初めて いつ いつも 何 それ これ ずっと ここ そこ その この あの そんな あんな そういう 全部 とき 方 ほう 気 訳 わけ 場合 感じ 何か 少ない 何度 今度 良く 本当 あまり ちょっと ない いる 行く 帰る 歩く 離れる 持つ 出る 出す 入る 来る 立つ 座る 知る 読む 書く 使う 作る 話す 取る 会う 置く 乗る もらう 答える 笑う やめる 終わる 変わる 感じる 考える 見える 待つ 飲む 寝る 買う 好き 大好き 高い 新しい 楽しい 強い 早い 見せる 可愛い かわいい 違う 同じ 大丈夫 できる 出来る つもり よう する いる ある なる こと もの の それ これ あれ ここ そこ どこ 私 僕 俺 あなた 彼 彼女 人 自分 一 今 時 日 今日 明日 昨日 家 言う 思う そう 行く 来る 見る 聞く 食べる やる いい 良い 多い 大きい 小さい 何 ない できる くれる もらう しまう です ため よう 本 犬 学校 友達 はい どう もう とても まだ そんな".split(" "));
+
+export function isBasic(token) {
+  return common.has(token.lemma) || ["代词","感叹词","助词","助动词","前缀","后缀","作品用语"].includes(token.pos);
+}
 
 export function focusWords(tokens,mode="bridge",mastery) {
   const state=t=>mastery?.get(wordItem(t));
@@ -63,8 +73,9 @@ export function focusWords(tokens,mode="bridge",mastery) {
   if (mode==="all") return {main:tokens,rest:[]};
   const weight=t=>(state(t)==="focus"?50:0)+(t.saved?12:0)+(t.exam && mode==="bridge"?8:0)+(t.text && t.text!==t.lemma?4:0)+
     (t.pos==="副词" || t.pos==="接续词"?2:0)+(t.meaning?1:0);
-  const main=tokens.filter(t=>state(t)==="focus" || t.saved || t.exam || !common.has(t.lemma))
-    .sort((a,b)=>weight(b)-weight(a)).slice(0,mode==="review"?6:4);
+  const main=tokens.filter(t=>state(t)==="focus" || state(t)==="normal" || t.saved || (mode==="review" && t.text && t.text!==t.lemma && !["する","なる","いる","ある"].includes(t.lemma)) ||
+      (!isBasic(t) && (t.exam || mode==="review" || (t.meaning && (t.text!==t.lemma || t.pos==="副词" || t.lemma.length>=3)))))
+    .sort((a,b)=>weight(b)-weight(a)).slice(0,mode==="review"?4:2);
   return {main,rest:tokens.filter(t=>!main.includes(t))};
 }
 

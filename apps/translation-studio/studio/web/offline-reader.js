@@ -167,10 +167,17 @@ export async function openReader(context,id,query) {
     const find = route === path+"/find";
     const paging = route.startsWith(path+"?offset=") || route.startsWith(path+"/versions/"+initial.version_id+"?offset=");
     if (!reading && !paging && !find) return api(route,options);
-    if (!local) {
+    const query=new URLSearchParams(route.split("?")[1]);
+    const offset=Number(query.get("offset"));
+    const limit=Number(query.get("limit"));
+    const cachedPage=cached?.revision_id===initial.revision_id && cached.annotations?.[offset];
+    if (reading && cachedPage?.limit===limit && cachedPage.segments.every(s=>Array.isArray(s.words))) return cachedPage;
+    if (!local || (reading && !context.disconnected && navigator.onLine!==false)) {
       try {
         const result = await api(route,{...options,timeout:reading?10000:2500});
-        if (reading && result.segments.some(segment=>segment.spans)) {
+        if (reading && result.revision_id===initial.revision_id && result.offset===offset && result.limit===limit &&
+            limit===Math.min(60,initial.segment_count-offset) && offset%60===0 &&
+            result.segments.some(segment=>segment.spans || segment.words?.length)) {
           ready.then(()=>books.annotate(id,initial.revision_id,result)).catch(()=>{});
         }
         return result;
@@ -181,15 +188,17 @@ export async function openReader(context,id,query) {
     const book = await books.get(id);
     if (!matches(book,initial)) throw new Error("当前版本尚未保存，请联网后重试。");
     if (find) return localSearch(book,options.body.q,options.body.offset);
-    const params = new URLSearchParams(route.split("?")[1]);
-    const offset = Number(params.get("offset"));
     if (reading) {
-      if (book.annotations?.[offset]) return book.annotations[offset];
+      if (book.annotations?.[offset]?.limit===limit) return book.annotations[offset];
+      if (limit===1) {
+        const row=book.annotations?.[Math.floor(offset/60)*60]?.segments.find(s=>s.index===offset);
+        if (row) return {revision_id:initial.revision_id,offset,limit,segments:[row]};
+      }
       throw new Error("本页未缓存读音。");
     }
     if (!local) context.notify("网络不稳定，已切换到本机副本。");
     local = true;
-    return {...localPage(book,offset+1),segments:book.segments.slice(offset,offset+Number(params.get("limit")))};
+    return {...localPage(book,offset+1),segments:book.segments.slice(offset,offset+limit)};
   };
   return initial;
 }

@@ -28,7 +28,7 @@ export async function entries(api, params) {
 }
 
 export const localVoice = voices => voices.find(v => v.localService && /^ja(?:-|$)/i.test(v.lang));
-function listen(text, label) {
+export function listen(text, label) {
   const synth = window.speechSynthesis;
   const voice = synth && localVoice(synth.getVoices());
   if (!voice) return null;
@@ -75,7 +75,7 @@ function modePicker(update) {
   return choice;
 }
 
-function examLink(token) {
+export function examLink(token) {
   const url=examURL(token);
   if(!url) return null;
   return h("a",{href:url,class:"exam-link",target:"_blank",rel:"noopener noreferrer",
@@ -114,7 +114,7 @@ function languagePanel(context,source,data,line,offline=false) {
     if(!data.tokens.length) sections.push(h("small",{class:"quiet"},offline?
       "本段还没保存词条。联网打开原文并点一次精读，即可保存本段词条。":"本段暂无可用词条。"));
     if(!hints.length && !main.length) sections.unshift(h("p",{class:"focus-question"},
-      "先试着说出这句话是谁的视角，再找出表示时态或态度的词。"));
+      "这段不用逐词过。点正文里拿不准的词就能查。"));
     if([...main,...rest].some(t=>t.exam)) sections.push(h("small",{class:"quiet"},"真题标记表示原形出现在选项里，不代表正确答案或官方词级。"));
     body.replaceChildren(...sections);
   }

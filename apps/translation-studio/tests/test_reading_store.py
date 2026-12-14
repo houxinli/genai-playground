@@ -201,3 +201,18 @@ def test_private_position_summaries_omit_saved_text_and_writer(pair):
     assert row["index"]==39 and row["document_id"]==d["id"]
     assert row["updated_at"] and row["seq"]==1
     assert set(row)=={"document_id","index","revision_id","seq","fraction","finished","updated_at"}
+
+
+def test_optional_word_page_exactly_matches_source_and_accepts_second_form(pair):
+    a,b,_,_=pair
+    d=ingest(a,source_id="tap",text="読みました。読む。\n猫だ。")
+    url=f"{API}/documents/{d['id']}"
+    params=dict(revision_id=d["revision_id"],limit=1)
+    assert "words" not in a.get(url+"/readings",params=params).json()["segments"][0]
+    data=a.get(url+"/readings",params={**params,"with_words":True}).json()
+    assert len(data["segments"])==1 and data["dictionary"]["license_url"]
+    words=data["segments"][0]["words"]
+    assert [w["text"] for w in words if w["lemma"]=="読む"]==["読みました","読む"]
+    result=b.post(url+"/study",json={"word":"読む","index":0,"revision_id":d["revision_id"],"version_id":None})
+    assert result.status_code==200
+    assert result.json()["token"]["lemma"]=="読む"

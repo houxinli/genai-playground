@@ -85,3 +85,45 @@
   .feedback-controls .button {min-height:2.7rem;}
   .mastery-row .feedback-controls { margin-left:auto; }
 }
+
+.tap-reading .reader-paragraph:not(.is-peek,.show-actions):not(:has(.study-detail:not([hidden]))) .reader-actions:not(:focus-within) {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+.tap-reading .reader-paragraph { padding-block:.12rem; margin-block:.6rem; }
+.tap-reading .reader-paragraph > .reader-ja.has-readings { line-height:calc(var(--leading) + .23); }
+.tap-word { cursor:pointer; border-radius:.15em; touch-action:manipulation; }
+.tap-word:focus-visible { outline:2px solid var(--green); outline-offset:.12rem; }
+.tap-word:active { background:var(--green-bg); }
+.tap-word.word-selected { background:var(--green-bg); color:var(--green-dark); box-shadow:inset 0 -.11em var(--green); }
+@media (hover:hover) { .tap-word:hover { background:var(--green-bg); } }
+.tap-option { display:flex; align-items:center; gap:.5rem; font-size:.9rem; padding:.5rem 0; }
+.reader-ja .button.paragraph-tools {
+  display:inline-block; font:700 .87rem/1 system-ui,sans-serif; letter-spacing:.1em;
+  padding:.28rem; min-width:2.15rem; min-height:1.7rem; margin-inline-start:.25rem;
+  vertical-align:middle; color:var(--muted); background:transparent;
+}
+.reader-ja .paragraph-tools:is(:hover,[aria-expanded="true"]) { color:var(--green); background:var(--green-bg); }
+.reader-ja .tap-panel {
+  display:grid; gap:.5rem; padding:.8rem 1rem; margin:.6rem 0;
+  font:400 1rem/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--ink); background:var(--surface); border:1px solid var(--line-strong);
+  border-inline-start:3px solid var(--green); border-radius:.7rem;
+  white-space:normal; word-break:normal; overflow-wrap:anywhere; text-indent:0;
+}
+.tap-panel .tap-head,.tap-actions { display:flex; flex-wrap:wrap; gap:.4rem .7rem; align-items:center; }
+.tap-head strong { font-size:1.22rem; color:var(--green-dark); }
+.tap-panel small { display:block; color:var(--muted); font-size:.9rem; }
+.tap-panel .tap-grammar { display:block; padding:.65rem; border-radius:.45rem; background:var(--green-bg); }
+.tap-grammar .feedback-controls { margin-top:.3rem; }
+.tap-panel .tap-actions .button { min-height:2.7rem; padding-inline:.8rem; }
+.reader-shell[data-theme="night"] .tap-panel .primary { color:var(--paper); }
+.reader-shell[data-theme="night"] .tap-panel .primary:hover { background:#bae5cb; }
+.tap-panel .tap-more { font-size:.87rem; color:var(--muted); }
+.tap-panel .tap-more summary { padding:.25rem 0; cursor:pointer; }
+.tap-panel .tap-more > span { display:block; margin-block:.45rem; }
+.tap-panel .tap-more a { color:inherit; }
+@media(max-width:600px) {
+  .reader-ja .tap-panel { padding:.72rem; gap:.38rem; }
+  .tap-actions { gap:.38rem; }
+  .tap-panel .tap-actions .button { padding-inline:.6rem; }
+}
