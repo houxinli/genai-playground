@@ -41,7 +41,7 @@ export async function openBooks(mode, credential) {
   if (!globalThis.indexedDB) throw new Error("无法使用本机数据库，请允许站点存储。");
   const {scope, key} = await session(mode, credential);
   const packKey = scope + "/sets";
-  const masteryKey = "mastery/" + scope;
+  const captureKey = "wordbook/" + scope;
   const opening = indexedDB.open("studio-device-books", 1);
   opening.onupgradeneeded = () => opening.result.createObjectStore("books");
   const db = await request(opening);
@@ -68,8 +68,8 @@ export async function openBooks(mode, credential) {
 
   async function read(slot) {
     const packet = await request(db.transaction("books").objectStore("books").get(slot));
-    if (slot===scope || slot===masteryKey) observed=packet?.iv.join(",");
-    if (!packet && (slot === scope || slot === packKey || slot === masteryKey)) return [];
+    if (slot===scope || slot===captureKey) observed=packet?.iv.join(",");
+    if (!packet && (slot === scope || slot === packKey || slot === captureKey)) return [];
     try {
       const params = {name: "AES-GCM", iv: packet.iv, additionalData: encoder.encode(slot)};
       const bytes = await crypto.subtle.decrypt(params, key, packet.data);
@@ -254,17 +254,18 @@ export async function openBooks(mode, credential) {
       return true;
     }),
     remove: id => update(id, row => row && {row: null}),
-    mastery: edit => locked(async()=>{
-      const records = await read(masteryKey);
+    wordQueue: edit => locked(async()=>{
+      const records = await read(captureKey);
       if (!edit) return records;
       const updated=edit(records);
-      const packet=await seal(masteryKey,encoder.encode(JSON.stringify(updated)));
-      await commit(store=>store.put(packet,masteryKey),true,masteryKey);
+      const packet=await seal(captureKey,encoder.encode(JSON.stringify(updated)));
+      await commit(store=>store.put(packet,captureKey),true,captureKey);
       return updated;
     }),
-    clear: (forgetMastery=true) => locked(() => commit(store => {
+    clear: (forgetWords=true) => locked(() => commit(store => {
       store.delete(IDBKeyRange.bound(scope, scope + "\uffff"));
-      if (forgetMastery) store.delete(masteryKey);
+      store.delete("mastery/"+scope);
+      if (forgetWords) store.delete(captureKey);
     })),
   };
 }

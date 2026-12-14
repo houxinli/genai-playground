@@ -148,50 +148,6 @@ def test_note_creation_conflict_is_not_reported_as_a_save(pair):
     assert b.post(API+"/shelf",json={"search":"庭"}).json()["total"]==1
 
 
-def test_mastery_across_works_and_inflections_preserves_notes(pair, monkeypatch):
-    a,b,d,url=pair
-    e=ingest(a, source_id="other", text="読みます。")
-    def tokens(root,text):
-        return {"tokens":[{"lemma":"読む","reading":"よむ","text":"読みます" if "ます。"==text[-3:] else "読んだ",
-                           "pos":"动词","meaning":"读"}]}
-    monkeypatch.setattr("studio.reading_store.lookup_segment",tokens)
-    def add(doc):
-        word="読みます" if doc==e else "読んだ"
-        res=a.post(f"{API}/documents/{doc['id']}/study",json={"revision_id":doc["revision_id"],"index":0,
-                   "version_id":None,"word":word,"note":"原笔记"})
-        assert res.status_code==200
-        return res.json()
-    first=add(d)
-    pref=dict(kind="word",name="読む",reading="よむ",state="known",expected_seq=0)
-    path=API+"/mastery"
-    assert a.put(path,json=pref).json()["seq"]==1
-    assert b.put(path,json=pref|{"state":"focus"}).status_code==409
-    assert len(b.get(path).json()["items"])==1
-    assert b.get(API+"/study?filter=learning").json()["total"]==0
-    assert add(e)["mastered"]
-    assert b.get(API+"/study?filter=mastered").json()["total"]==2
-    assert b.put(path,json=pref|{"state":"normal","expected_seq":1}).status_code==200
-    cards=a.get(API+"/study?filter=learning").json()["items"]
-    assert len(cards)==2 and all(c["note"]=="原笔记" for c in cards)
-    card=next(c for c in cards if c["id"]==first["id"])
-    assert b.patch(API+"/study/"+card["id"],json={"mastered":True,"expected_seq":card["seq"]}).is_success
-    assert a.get(path).json()["items"][0]["state"]=="known"
-    assert a.get(API+"/study?filter=mastered").json()["total"]==2
-
-
-def test_mastery_without_cards_and_grammar_undo(pair):
-    a,b,_,_=pair
-    path=API+"/mastery"
-    body=dict(kind="grammar",name="わけではない",state="known",expected_seq=0)
-    assert a.put(path,json=body).status_code==200
-    assert b.put(path,json=body).json()["seq"]==1
-    assert a.put(path,json=body|{"reading":"よむ"}).status_code==422
-    assert a.put(path,json=body|{"name":" "}).status_code==422
-    assert b.put(path,json=body|{"expected_seq":1,"state":"focus"}).json()["state"]=="focus"
-    assert b.put(path,json=body|{"expected_seq":2,"state":"normal"}).json()["seq"]==3
-    assert a.get(API+"/study").json()["total"]==0
-
-
 def test_private_position_summaries_omit_saved_text_and_writer(pair):
     a,b,d,url=pair
     assert a.put(url+"/favorite",json={"favorite":True}).is_success
@@ -216,3 +172,22 @@ def test_optional_word_page_exactly_matches_source_and_accepts_second_form(pair)
     result=b.post(url+"/study",json={"word":"読む","index":0,"revision_id":d["revision_id"],"version_id":None})
     assert result.status_code==200
     assert result.json()["token"]["lemma"]=="読む"
+
+
+def test_tap_capture_de_duplicates_across_inflections_and_keeps_old_notes(pair):
+    a,b,_,_=pair
+    def post(text, sid, surface, capture, offset=0):
+        doc=ingest(a,source_id=sid,text=text)
+        return b.post(API+"/documents/"+doc["id"]+"/study",json=dict(
+            revision_id=doc["revision_id"],version_id=None,index=0,word=surface,
+            capture_id=capture*64,word_offset=offset))
+    first=post("断った。","a","断った","a")
+    assert first.status_code==200
+    saved=first.json()
+    assert saved["id"]=="a"*64 and saved["token"]["lemma"]=="断る"
+    a.patch(API+"/study/"+saved["id"],json={"note":"自己的笔记","expected_seq":1}).raise_for_status()
+    again=post("断ります。","b","断ります","b").json()
+    assert again["id"]==saved["id"] and again["note"]=="自己的笔记"
+    assert b.get(API+"/study?kind=word").json()["total"]==1
+    assert post("断った。","a","断った","c",2).status_code==422
+    assert a.post(API+"/study/"+saved["id"]+"/remove",json={"expected_seq":1}).status_code==409

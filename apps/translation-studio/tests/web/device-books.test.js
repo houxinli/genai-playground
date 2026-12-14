@@ -344,30 +344,6 @@ test("a home-screen scope from config never becomes a bearer and is forgotten on
   assert.equal(deviceCredential(),null);
 });
 
-test("feedback survives an offline restart and book removal, isolates sessions, then clears on sign-out",async t=>{
-  const {rows}=browser(t);
-  const {createMastery}=await import("../../studio/web/mastery.js");
-  const api=async()=>{throw {status:0};};
-  const first=await openBooks("token",credential);
-  const profile=await createMastery(api,first,()=>{});
-  const item={name:"読書",reading:"どくしょ",kind:"word"};
-  await profile.mark(item,"known");
-  await first.put(book(1));
-  await first.clear(false);
-  for(const [key,value] of rows) assert.doesNotMatch(key+JSON.stringify(value),/読書|どくしょ/);
-  profile.close();
-  first.close();
-  const other=await openBooks("token","other");
-  assert.deepEqual(await other.mastery(),[]);
-  const reopened=await openBooks("token",credential);
-  const loaded=await createMastery(api,reopened,()=>{});
-  assert.equal(loaded.get(item),"known");
-  assert.equal(loaded.pending(),1);
-  loaded.close();
-  await reopened.clear();
-  assert.equal(rows.size,0);
-});
-
 test("real reading order survives pin, ruby, background replacement and cloud reconciliation",async t=>{
   browser(t);
   const shelf=await openBooks("token",credential);
@@ -392,4 +368,42 @@ test("real reading order survives pin, ruby, background replacement and cloud re
   assert.equal(await shelf.mergeReadings([cloud],()=>null),false);
   assert.equal((await shelf.list()).find(r=>r.id===a.id).lastReadAt,Date.parse(cloud.updated_at));
   assert.equal((await shelf.get(a.id)).reading.seq,4);
+});
+
+test("offline word capture is encrypted, survives book removal, syncs once and supports safe undo",async t=>{
+  const {rows}=browser(t);
+  const {createWordbook}=await import("../../studio/web/wordbook.js");
+  const first=await openBooks("token",credential);
+  const doc=book(1),token={text:"読みました",start:0};
+  const offline=createWordbook(async()=>{throw {status:0};},first,()=>{});
+  const pending=await offline.add(doc,0,token);
+  assert.ok(pending.pending);
+  await offline.undo(pending);
+  assert.equal((await first.wordQueue()).length,0);
+  await offline.add(doc,0,token);
+  await first.put(doc);
+  await first.clear(false);
+  for(const [key,value] of rows) assert.doesNotMatch(key+JSON.stringify(value),/読みました/);
+  offline.close();
+  first.close();
+  const other=await openBooks("token","other");
+  assert.deepEqual(await other.wordQueue(),[]);
+  const restored=await openBooks("token",credential);
+  const requests=[];
+  const online=createWordbook(async(path,{body})=>{
+    requests.push(path);
+    return {id:body.capture_id,seq:1};
+  },restored,()=>{});
+  await online.sync();
+  await online.sync();
+  assert.deepEqual(requests,["documents/"+doc.id+"/study"]);
+  const added=await online.add(doc,0,token);
+  await online.undo(added);
+  assert.equal(requests.at(-1),"study/"+added.id+"/remove");
+  const already=createWordbook(async(path)=>{requests.push(path);return {id:"existing",seq:1};},restored,()=>{});
+  const existing=await already.add(doc,0,token);
+  await already.undo(existing);
+  assert.ok(!requests.includes("study/existing/remove"));
+  await restored.clear();
+  assert.equal(rows.size,0);
 });

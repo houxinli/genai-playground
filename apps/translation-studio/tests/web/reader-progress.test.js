@@ -222,3 +222,24 @@ test("the final save carries the newest position even after the older request fa
  await leaving;
  assert.deepEqual(writes.map(r=>r.body.index),[75,78]);
 });
+
+test("no paragraph menus, double-click toggles the translation and tools without a word save",async t=>{
+  const {context,root,route,writes}=setup(t);
+  await showReader(context,"book");
+  const paragraph=root.find(node=>node.attrs["data-index"]==="75");
+  assert.doesNotMatch(paragraph.textContent,/···/);
+  const ja=paragraph.find(node=>node.attrs.class==="reader-ja");
+  const zh=paragraph.find(node=>node.attrs.class==="reader-zh");
+  const actions=paragraph.find(node=>node.attrs.class==="reader-actions");
+  assert.equal(zh.hidden,true);
+  ja.dispatchEvent(new Event("dblclick"));
+  assert.equal(zh.hidden,false);
+  assert.equal(actions.hidden,false);
+  const now=Date.now();
+  t.mock.method(Date,"now",()=>now+600);
+  ja.dispatchEvent(new Event("dblclick"));
+  assert.equal(zh.hidden,true);
+  assert.equal(actions.hidden,true);
+  assert.ok(writes.every(row=>row.path.endsWith("/reading")));
+  route.abort();
+});

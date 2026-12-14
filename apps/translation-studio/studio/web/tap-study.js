@@ -1,8 +1,7 @@
 import {h,button} from "./ui.js";
-import {wordItem,grammarItem} from "./mastery.js";
+import {autoCollect} from "./wordbook.js";
 import {points,isBasic} from "./reading-focus.js";
 import {examLink,listen} from "./study.js";
-import {feedbackControls} from "./mastery-ui.js";
 import {renderJapanese,validSpans} from "./reader-aids.js";
 
 const japanese=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー]/u;
@@ -11,15 +10,15 @@ const keyFor=token=>JSON.stringify([token.lemma,token.reading]);
 const segmenter=typeof Intl.Segmenter==="function" ? new Intl.Segmenter("ja",{granularity:"word"}) : null;
 
 // Python offsets count code points. Grammar matches and the DOM use UTF-16.
-export function wordRuns(source,words) {
+export function wordRuns(source,words,base=0) {
   if (!Array.isArray(words) || !words.length) return null;
   const chars=Array.from(source),runs=[];
   let cursor=0,at=0;
   for (const word of words) {
-    if (!Number.isInteger(word?.start) || word.start<cursor || !word.text || !word.lemma) return null;
-    const end=word.start+Array.from(word.text).length;
-    if (chars.slice(word.start,end).join("")!==word.text) return null;
-    const gap=chars.slice(cursor,word.start).join("");
+    if (!Number.isInteger(word?.start) || word.start-base<cursor || !word.text || !word.lemma) return null;
+    const end=word.start-base+Array.from(word.text).length;
+    if (chars.slice(word.start-base,end).join("")!==word.text) return null;
+    const gap=chars.slice(cursor,word.start-base).join("");
     if (gap) runs.push({text:gap});
     at+=gap.length;
     runs.push({token:word,text:word.text,at});
@@ -41,27 +40,25 @@ function provisional(source,spans) {
   });
 }
 
-export function shouldRead(token,mode,mastery,seen) {
+export function shouldRead(token,mode,seen) {
   if (mode==="off") return false;
   if (mode==="all") return true;
-  const state=mastery?.get(wordItem(token));
-  if (state==="known") return false;
-  return state==="focus" || seen.has(keyFor(token)) ||
+  return seen.has(keyFor(token)) ||
     (!isBasic(token) && Boolean((token.exam || token.uncommon) && token.meaning));
 }
 
-export function renderWords(node,source,row,mode,mastery,seen,suggested=new Set()) {
-  const runs=wordRuns(source,row?.words) || provisional(source,row?.spans);
+export function renderWords(node,source,row,mode,seen,suggested=new Set(),piece={cp:0,at:0}) {
+  const runs=wordRuns(source,row?.words,piece.cp) || provisional(source,row?.spans);
   let ruby=false,first=true;
   let budget=Math.min(2,Math.ceil(source.length/55));
   const nodes=runs.map(run=>{
     const {text,token,at}=run;
     if (!token) return text;
-    const item=h("span",{class:"tap-word","data-at":at,role:"button",tabindex:first?"0":"-1"});
+    const item=h("span",{class:"tap-word","data-at":at+piece.at,role:"button",tabindex:first?"0":"-1"});
     first=false;
     item.tapToken=token;
-    let show=shouldRead(token,mode,mastery,seen) && /[\p{Script=Han}々]/u.test(text) && kana.test(token.spoken||"");
-    if (show && mode==="smart" && mastery?.get(wordItem(token))!=="focus" && !seen.has(keyFor(token))) {
+    let show=shouldRead(token,mode,seen) && /[\p{Script=Han}々]/u.test(text) && kana.test(token.spoken||"");
+    if (show && mode==="smart" && !seen.has(keyFor(token))) {
       const key=keyFor(token);
       if (!budget || suggested.has(key)) show=false;
       else {budget--;suggested.add(key);}
@@ -76,7 +73,7 @@ export function renderWords(node,source,row,mode,mastery,seen,suggested=new Set(
 }
 
 export function pointAt(source,at,token) {
-  return points(source,"bridge",null,{start:at,end:at+token.text.length})[0];
+  return points(source,"bridge",{start:at,end:at+token.text.length})[0];
 }
 
 export function quickStudy(context,doc,line,refresh) {
@@ -117,43 +114,39 @@ export function quickStudy(context,doc,line,refresh) {
     const label=token.lemma!==token.text ? "原形 "+token.lemma+(token.reading?"（"+token.reading+"）":"") : "";
     const done=button("继续阅读",()=>close(),"primary");
     const controls=h("span",{class:"tap-actions"},done);
-    const canSave=!context.disconnected && globalThis.navigator?.onLine!==false && !token.unresolved && token.text.length<=512;
-    if (context.mastery && !token.unresolved && context.mastery.get(wordItem(token))!=="focus") {
-      const focus=button("重点词",()=>{
-        const item=wordItem(token),previous=context.mastery.get(item)||"normal";
-        close();
-        context.perform(async()=>{
-          const saved=await context.mastery.mark(item,"focus");
-          if (!context.active()) return;
-          context.undo?.("「"+item.name+"」已设为重点"+(saved===false?" · 待同步":""),()=>context.mastery.mark(item,previous));
-        });
-      },"secondary");
-      controls.append(focus);
+    const message=h("span",{class:"capture-status",role:"status"});
+    async function collect() {
+      message.textContent="正在收录…";
+      try {
+        const result=await context.wordbook.add(doc,segment.index,token);
+        if (!result || active!==current) return;
+        if (!result.created && !result.pending) {
+          message.textContent="已在单词本";
+          return;
+        }
+        const undo=button("撤销",()=>context.perform(async()=>{
+          await context.wordbook.undo(result);
+          message.textContent="已撤销";
+        }),"quiet-button");
+        message.replaceChildren(result.pending?"离线待同步":"已加入单词本",undo);
+      } catch {
+        if (active===current) message.replaceChildren("未能收录",button("重试",collect,"quiet-button"));
+      }
     }
-    if (canSave) {
-      const save=button("收生词",()=>context.perform(async()=>{
-        if (save.disabled) return;
-        save.disabled=true;
-        try {
-          save.textContent="保存中…";
-          await context.api("documents/"+doc.id+"/study",{method:"POST",body:{
-            revision_id:doc.revision_id,version_id:doc.version_id,index:segment.index,word:token.text}});
-          if (active===current) close();
-          if(context.active()) context.notify("已收进学习本 · "+token.lemma);
-        } finally {save.disabled=false;save.textContent="收生词";}
-      }),"secondary");
-      controls.append(save);
+    if (context.wordbook && !token.unresolved && token.text.length<=512 && Number.isInteger(token.start)) {
+      controls.append(message);
+      if (autoCollect(token)) collect();
+      else message.append(button("加入单词本",collect,"quiet-button"));
     }
     const grammarLine=grammar && h("span",{class:"tap-grammar"},
       h("strong",{lang:"ja"},grammar.identity),"　",grammar.meaning,
-      h("small",{},grammar.contrast),feedbackControls(context,grammarItem(grammar),()=>close()));
-    const wordLine=grammar && ["助词","助动词"].includes(token.pos) ? null : token.meaning ? h("span",{class:"tap-meaning"},token.meaning) :
-      !grammar && h("small",{},token.unresolved?"本页词条尚未载入，联网后可再点一次。":"没有可靠的中文义，可展开本段译文或查看精读。");
-    const more=h("details",{class:"tap-more"},h("summary",{},"更多学习操作"),
-      !token.unresolved && feedbackControls(context,wordItem(token),()=>close()),
+      h("small",{},grammar.contrast));
+    const wordLine=grammar && ["助词","助动词"].includes(token.pos) ? null : token.meaning ? h("span",{class:"tap-meaning"},token.gloss_kind==="related"?"近词性参考 · ":token.gloss_kind==="usage"?"用法 · ":"",token.meaning) :
+      !grammar && h("small",{},token.unresolved?"本页词条尚未载入，联网后可再点一次。":"未找到与这个词形和读音匹配的可靠中文义。可双击查看上下文。");
+    const more=h("details",{class:"tap-more"},h("summary",{},segment.text?"译文与词典来源":"词典来源"),
       examLink(token),
       segment.text&&h("span",{lang:"zh-Hans"},segment.text),
-      h("small",{},"常见义供参考 · ",h("a",{href:"https://github.com/greyindex/jitendex-yomitan-zh/blob/v2026.08.11-zh.4/NOTICE.md",
+      h("small",{},"分词和读音来自 Sudachi，常见义供参考 · ",h("a",{href:"https://github.com/greyindex/jitendex-yomitan-zh/blob/v2026.08.11-zh.4/NOTICE.md",
         target:"_blank",rel:"noreferrer noopener"},"Jitendex 中文版 / JMdict · CC BY-SA 4.0")));
     panel.replaceChildren(...[
       h("span",{class:"tap-head"},h("strong",{lang:"ja"},token.text),
@@ -199,14 +192,13 @@ export function quickStudy(context,doc,line,refresh) {
     if (keyboard) panel.querySelector("button.primary")?.focus({preventScroll:true});
   }
 
-  function click(event,segment,doubleEnabled=true) {
+  function click(event,segment) {
     if (event.target.closest?.(".tap-panel")) return true;
     const word=event.target.closest?.(".tap-word");
     if (!word) {close();return false;}
     cancel();
     if (Date.now()<suppressUntil || event.detail>1 || window.getSelection?.()?.isCollapsed===false) return true;
-    if (event.detail===0 || !doubleEnabled) open(word,segment,event.detail===0);
-    else {
+    {
       const parent=word.parentElement, at=Number(word.dataset.at);
       timer=setTimeout(()=>{
         if (window.getSelection?.()?.isCollapsed===false) return;
@@ -223,14 +215,14 @@ export function quickStudy(context,doc,line,refresh) {
     const word=event.target.closest?.(".tap-word");
     if (!word) return;
     if (event.key==="Enter" || event.key===" ") {
-      event.preventDefault();open(word,segment,true);
+      event.preventDefault();cancel();open(word,segment,true);
     } else if (event.key==="ArrowRight" || event.key==="ArrowLeft") {
       event.preventDefault();
       const words=Array.from(word.parentElement.querySelectorAll(".tap-word"));
       words[words.indexOf(word)+(event.key==="ArrowRight"?1:-1)]?.focus();
     }
   }
-  function double() {suppressUntil=Date.now()+430;close();}
+  function double() {if (Date.now()<suppressUntil) return false; suppressUntil=Date.now()+425;close();return true;}
   function scrolling() {
     cancel();
     if (!active) return false;

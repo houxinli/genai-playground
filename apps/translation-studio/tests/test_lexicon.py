@@ -127,3 +127,17 @@ def test_story_names_are_scoped_and_join_split_morphemes(tmp_path):
     assert named[0]["pos"]=="作品用语" and named[0]["reading"]=="つなで"
     assert any(w["text"]=="自来也" and w["reading"]=="じらいや" for w in named)
     assert "".join(w["text"] for w in named)==source[:-1]
+
+
+def test_function_words_and_conservative_alternate_pos(tmp_path):
+    from studio.lexicon import tap_words
+    path=tmp_path/"lexicon.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE words(term,kana,pos,meaning,priority)")
+        db.executemany("INSERT INTO words VALUES(?,?,?,?,1)",[
+            ("猫","ねこ","形状詞","样例参考义"), ("犬","けん","名詞","错误读音"),
+            ("鳥","とり","形状詞","义一"),("鳥","とり","副詞","义二")])
+    [items]=tap_words(tmp_path,["猫だ。犬と鳥だ。"])
+    assert all(t["meaning"] for t in items if t["text"]=="だ")
+    assert next(w for w in items if w["text"]=="猫")["gloss_kind"]=="related"
+    assert all(not w["meaning"] for w in items if w["text"] in ("犬","鳥"))

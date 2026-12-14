@@ -8,8 +8,8 @@ export const matches = (doc,initial) => doc?.id === initial.id && doc.revision_i
   doc.version_id === initial.version_id && doc.segment_count === initial.segment_count;
 
 export function studyCopy({tokens,source,source_url,license_url}) {
-  return {source,source_url,license_url,tokens:tokens.map(({text,lemma,reading,meaning,pos,exam,familiar})=>
-    ({text,lemma,reading,meaning,pos,exam,familiar}))};
+  return {source,source_url,license_url,tokens:tokens.map(({text,lemma,reading,meaning,pos,exam,gloss_kind})=>
+    ({text,lemma,reading,meaning,pos,exam,gloss_kind}))};
 }
 
 export function localPage(book, target) {
@@ -171,7 +171,7 @@ export async function openReader(context,id,query) {
     const offset=Number(query.get("offset"));
     const limit=Number(query.get("limit"));
     const cachedPage=cached?.revision_id===initial.revision_id && cached.annotations?.[offset];
-    if (reading && cachedPage?.limit===limit && cachedPage.segments.every(s=>Array.isArray(s.words))) return cachedPage;
+    if (reading && cachedPage?.word_version===2 && cachedPage.limit===limit && cachedPage.segments.every(s=>Array.isArray(s.words))) return cachedPage;
     if (!local || (reading && !context.disconnected && navigator.onLine!==false)) {
       try {
         const result = await api(route,{...options,timeout:reading?10000:2500});

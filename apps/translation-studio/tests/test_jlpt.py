@@ -34,5 +34,5 @@ def test_expert_review_includes_existing_cards_and_mastery(library, source, monk
     assert store.cards(kind="n2")["items"][0]["token"]["exam"]["number"]==25
     store.change(card["id"],card["seq"],mastered=True)
     token=store.lookup(doc["id"],doc["revision_id"],0)["tokens"][0]
-    assert token["familiar"] and token["exam"]["paper"]=="2025-12"
+    assert "familiar" not in token and token["exam"]["paper"]=="2025-12"
     assert store.cards(kind="n2",state="learning")["total"]==0

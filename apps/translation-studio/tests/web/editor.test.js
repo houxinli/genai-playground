@@ -852,36 +852,6 @@ test("offline study prioritizes grammar, works without requests and keeps read-o
   assert.equal(answer.hidden,false);
 });
 
-test("marking in one open intensive panel updates other works and undo restores the shared rule",async t=>{
-  const {studyActions}=await import("../../studio/web/study.js");
-  const {createMastery}=await import("../../studio/web/mastery.js");
-  const saved=globalThis.window;
-  globalThis.window={};
-  t.after(()=>{globalThis.window=saved;});
-  const {context}=setup(t,async()=>{throw Error("unused");});
-  context.signal=new AbortController().signal;
-  context.mastery=await createMastery(async(_,opts)=>({...opts.body,seq:opts.body.expected_seq+1}),null,()=>{});
-  let restore;
-  context.undo=(text,fn)=>{restore=fn;};
-  const panels=["読んだわけではない。","読みます。嫌なわけじゃなかった。"].map((source,i)=>{
-    const token={text:i?"読みます":"読んだ",lemma:"読む",reading:"よむ",meaning:"读",pos:"动词"};
-    const el=studyActions(context,{offline:true,id:String(i),explanations:{0:{tokens:[token]}}},{index:0,source});
-    locateButton(el,"精读").click();
-    return el;
-  });
-  const mark=(el,word)=>el.find(e=>e.attributes["aria-label"]==="已掌握 "+word);
-  mark(panels[0],"読む").click();
-  await setImmediate();
-  assert.ok(panels.every(p=>!mark(p,"読む")));
-  await restore();
-  assert.ok(panels.every(p=>mark(p,"読む")));
-  mark(panels[1],"わけではない").click();
-  await setImmediate();
-  assert.ok(panels.every(p=>!mark(p,"わけではない")));
-  await restore();
-  assert.ok(panels.every(p=>mark(p,"わけではない")));
-});
-
 test("offline book grid defaults to all local volumes, hides destructive actions and keeps collection order available",async t=>{
   const before=globalThis.window;
   globalThis.window=new EventTarget();
@@ -934,7 +904,11 @@ test("tap a non-recommended word, read and save, then continue at the same line"
   const token={start:2,text:"断った",lemma:"断る",reading:"ことわる",spoken:"ことわった",meaning:"拒绝",pos:"动词"};
   const line=new Element("p");
   const quick=quickStudy(context,doc,()=>90,()=>{});
-  renderWords(line,segment.source,{words:[token]},"smart",null,quick.seen);
+  const {createWordbook}=await import("../../studio/web/wordbook.js");
+  context.wordbook=createWordbook(async(path,opts)=>{
+    writes.push([path,opts.body]);return {id:opts.body.capture_id,seq:1};
+  },null,()=>{});
+  renderWords(line,segment.source,{words:[token]},"smart",quick.seen);
   const word=line.find(x=>x.attributes["data-at"]==="2");
   assert.equal(line.textContent,segment.source);
   word.dataset={at:"2"};
@@ -948,17 +922,24 @@ test("tap a non-recommended word, read and save, then continue at the same line"
   };
   line.querySelector=()=>word;
   word.closest=selector=>selector===".tap-word"?word:null;
-  quick.click({target:word,detail:1},segment,false);
+  t.mock.timers.enable({apis:["setTimeout"]});
+  quick.click({target:word,detail:1},segment);
+  assert.equal(writes.length,0);
+  t.mock.timers.tick(406);
   assert.match(line.textContent,/ことわった/);
   assert.match(line.textContent,/原形 断る/);
   assert.match(line.textContent,/拒绝/);
   assert.ok(y>0);
-  assert.equal(writes.length,0);
-  locateButton(line,"收生词").click();
+  await setImmediate();
+  assert.match(line.textContent,/已加入单词本/);
+  assert.equal(writes.length,1);
+  locateButton(line,"继续阅读").click();
   await setImmediate();
   assert.equal(y,0);
   assert.equal(line.textContent,segment.source);
   assert.equal(writes[0][0],"documents/"+workId+"/study");
-  assert.deepEqual(writes[0][1],{revision_id:revision1,version_id:version1,index:32,word:"断った"});
+  const {capture_id,...payload}=writes[0][1];
+  assert.match(capture_id,/^[0-9a-f]{64}$/);
+  assert.deepEqual(payload,{revision_id:revision1,version_id:version1,index:32,word:"断った",word_offset:2});
   assert.equal(quick.anchor,undefined);
 });

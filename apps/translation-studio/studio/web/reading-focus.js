@@ -1,5 +1,3 @@
-import {wordItem,grammarItem} from "./mastery.js";
-
 // These are teaching priorities, not claims about an official JLPT syllabus.
 const bridge = [
   [/わけ(?:では|じゃ)(?:なかった|ありません|ない)/,"わけではない","并非……。先找前面的判断，否定它完全成立。","和「わけがない」不同，后者表示根本不可能。"],
@@ -41,7 +39,7 @@ const review = [
   [/ところだった|ところでした/,"ところだった","差点发生，或当时正处在某个阶段。","前面有「危うく」时常表示险些发生。"],
 ];
 
-export function points(source,mode="bridge",mastery,range=null) {
+export function points(source,mode="bridge",range=null) {
   const levels=mode==="review"?[review,bridge]:[bridge,review];
   const hits=[];
   for (const group of levels) {
@@ -55,10 +53,7 @@ export function points(source,mode="bridge",mastery,range=null) {
         label:group===bridge?"进阶辨析":"基础巩固"});
     }
   }
-  const state=hint=>mastery?.get(grammarItem(hint));
-  const shown=hits.filter(hint=>state(hint)!=="known")
-    .sort((a,b)=>Number(state(b)==="focus")-Number(state(a)==="focus"));
-  return mode==="all" ? shown : shown.slice(0,3);
+  return mode==="all" ? hits : hits.slice(0,3);
 }
 
 const common=new Set("男の子 女の子 男 女 体 女子 男子 分かる わかる 夏服 冬服 ヶ月 か月 カ月 始まる 生活 高校 高校生 中学 学生 大学 先生 小学校 学年 勉強 制服 母 父 姉 弟 妹 兄 子供 子ども 家族 両親 お母さん お父さん 朝 昼 夜 夕方 前 後 中 外 右 左 上 下 年 月 時間 分 回 少し 休み 夏 冬 秋 春 天気 朝ご飯 食事 部屋 仕事 会社 服 頭 顔 目 耳 手 口 足 心 声 名前 町 駅 車 電車 道 水 雨 金 お金 一緒 一番 女の人 男の人 友人 大人 彼ら 今日 明日 昨日 私たち あたし あいつ 俺たち みんな 初めて いつ いつも 何 それ これ ずっと ここ そこ その この あの そんな あんな そういう 全部 とき 方 ほう 気 訳 わけ 場合 感じ 何か 少ない 何度 今度 良く 本当 あまり ちょっと ない いる 行く 帰る 歩く 離れる 持つ 出る 出す 入る 来る 立つ 座る 知る 読む 書く 使う 作る 話す 取る 会う 置く 乗る もらう 答える 笑う やめる 終わる 変わる 感じる 考える 見える 待つ 飲む 寝る 買う 好き 大好き 高い 新しい 楽しい 強い 早い 見せる 可愛い かわいい 違う 同じ 大丈夫 できる 出来る つもり よう する いる ある なる こと もの の それ これ あれ ここ そこ どこ 私 僕 俺 あなた 彼 彼女 人 自分 一 今 時 日 今日 明日 昨日 家 言う 思う そう 行く 来る 見る 聞く 食べる やる いい 良い 多い 大きい 小さい 何 ない できる くれる もらう しまう です ため よう 本 犬 学校 友達 はい どう もう とても まだ そんな".split(" "));
@@ -67,20 +62,18 @@ export function isBasic(token) {
   return common.has(token.lemma) || ["代词","感叹词","助词","助动词","前缀","后缀","作品用语"].includes(token.pos);
 }
 
-export function focusWords(tokens,mode="bridge",mastery) {
-  const state=t=>mastery?.get(wordItem(t));
-  tokens=tokens.filter(t=>(state(t) ?? (t.familiar && (mastery || mode!=="all")?"known":"normal"))!=="known");
+export function focusWords(tokens,mode="bridge") {
   if (mode==="all") return {main:tokens,rest:[]};
-  const weight=t=>(state(t)==="focus"?50:0)+(t.saved?12:0)+(t.exam && mode==="bridge"?8:0)+(t.text && t.text!==t.lemma?4:0)+
+  const weight=t=>(t.saved?12:0)+(t.exam && mode==="bridge"?8:0)+(t.text && t.text!==t.lemma?4:0)+
     (t.pos==="副词" || t.pos==="接续词"?2:0)+(t.meaning?1:0);
-  const main=tokens.filter(t=>state(t)==="focus" || state(t)==="normal" || t.saved || (mode==="review" && t.text && t.text!==t.lemma && !["する","なる","いる","ある"].includes(t.lemma)) ||
+  const main=tokens.filter(t=>t.saved || (mode==="review" && t.text && t.text!==t.lemma && !["する","なる","いる","ある"].includes(t.lemma)) ||
       (!isBasic(t) && (t.exam || mode==="review" || (t.meaning && (t.text!==t.lemma || t.pos==="副词" || t.lemma.length>=3)))))
     .sort((a,b)=>weight(b)-weight(a)).slice(0,mode==="review"?4:2);
   return {main,rest:tokens.filter(t=>!main.includes(t))};
 }
 
-export function recall(source,token,mode="bridge",mastery) {
-  const hint=token?null:points(source,mode,mastery)[0];
+export function recall(source,token,mode="bridge") {
+  const hint=token?null:points(source,mode)[0];
   const answer=token?.text || hint?.match;
   if (!answer || !source.includes(answer)) return {question:source,answer:null,hint:null};
   return {question:source.replaceAll(answer,"〔　　　　〕"),answer,hint};
