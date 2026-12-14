@@ -1,3 +1,4 @@
+import {quickStudy,renderWords} from "./tap-study.js";
 import { openReader } from "./offline-reader.js";
 import { provenancePanel } from "./provenance-panel.js";
 import { readingContext, readerWindow, readingMode, TouchTap } from "./reader-state.js";
@@ -22,7 +23,10 @@ export async function showReader(context, identity) {
  if(index<0||index>=total)throw new Error("找不到此段，请从作品库重新打开。");
  let position={index,fraction:target==null?initial.reading?.fraction||0:context.view?.anchor?.fraction||0,finished:initial.reading?.finished||false};
  let doc=initial,page=Math.floor(index/60),mode=readingMode(preference(PREF,"ja"),Boolean(pin)),busy=false,opened=null;
- let readingsOn=preference(RUBY_PREF,"on")!=="off",pageReadings=null,pending=null,readingsMessage="";
+ let rubyMode=preference(RUBY_PREF,"smart");
+ if(!["off","all"].includes(rubyMode)) rubyMode="smart";
+ let readingsOn=rubyMode!=="off",pageReadings=null,pending=null,readingsMessage="";
+ let tapEnabled=preference("translation-studio.tap-study","on")!=="off";
  const views=new Map();
  const heading=h("h1",{}),article=h("div",{class:"reader-text"}),pageLabel=h("span",{class:"quiet","aria-live":"polite"});
  const shell=h("section",{class:"reader-shell"});
@@ -30,10 +34,19 @@ export async function showReader(context, identity) {
  const controls=choices.map(([value,label])=>button(label,()=>setMode(value),"quiet-button",{"aria-pressed":"false",disabled:value!=="ja"&&!pin}));
  const readingStatus=h("span",{class:"reader-reading-status",role:"status"});
  const rubyToggle=button("显示读音",()=>preservePosition(()=>{
-  taps.cancel();readingsOn=!readingsOn;remember(RUBY_PREF,readingsOn?"on":"off");applyMode();loadReadings();
+  taps.cancel();quick.close();
+  rubyMode=({smart:"all",all:"off",off:"smart"})[rubyMode];
+  readingsOn=rubyMode!=="off";remember(RUBY_PREF,rubyMode);applyMode();loadReadings();
  }),"quiet-button reader-ruby-toggle",{"aria-pressed":String(readingsOn),title:"自动假名仅供参考，人名和多音词可能误读"});
  const instruction=h("span",{class:"reader-instruction"});
  const options=readerOptions(shell,total,preservePosition,i=>loadPage(Math.floor(i/60),i),()=>updateTop());
+ const tapCheck=h("input",{type:"checkbox",checked:tapEnabled});
+ tapCheck.addEventListener("change",()=>preservePosition(()=>{
+  quick.close();tapEnabled=tapCheck.checked;
+  remember("translation-studio.tap-study",tapEnabled?"on":"off");
+  applyMode();loadReadings();
+ }));
+ options.panel.append(h("label",{class:"tap-option"},tapCheck,"点词速查 · 点词看释义，点「···」展开段落工具"));
  if(initial.reading)options.panel.append(passageSearch(context, initial, i=>loadPage(Math.floor(i/60),i)));
  const syncError=h("span",{class:"reader-sync-error",role:"alert",hidden:true});
  const progress=readingProgress(context,initial,message=>{syncError.hidden=!message;syncError.textContent=message;});
@@ -58,6 +71,7 @@ export async function showReader(context, identity) {
  const translated=()=>Boolean(doc.version_id)&&doc.segments.every(s=>typeof s.text==="string"&&s.text.trim());
  let stickyTop=0,alignedY=null,started=false;
  const line=()=>stickyTop+toolbar.getBoundingClientRect().height;
+ const quick=quickStudy(context,initial,line,applyMode);
 
  function align({index,fraction}){
   const rect=views.get(index).element.getBoundingClientRect();
@@ -80,7 +94,7 @@ export async function showReader(context, identity) {
   if(!document.hidden){started=true;progress.update(position,immediate);}else started=false;
  }
  function onScroll(){
-  if(!context.active()||document.hidden||alignedY===window.scrollY)return;
+  if(!context.active()||document.hidden||alignedY===window.scrollY||quick.scrolling())return;
   alignedY=null;
   const anchor=currentParagraph(views,line());
   if(anchor.index===position.index&&anchor.fraction===position.fraction)return;
@@ -108,9 +122,11 @@ export async function showReader(context, identity) {
  }
  function openNote(index){
   if(mode!=="ja"||!translated()||!views.has(index))return;
+  quick.double();
   preservePosition(()=>setOpen(index),views.get(index).element);
  }
  function setMode(value){
+  quick.close();
   preservePosition(()=>{taps.cancel();setOpen(null);mode=readingMode(value,translated());remember(PREF,mode);applyMode();loadReadings();});
  }
  function applyMode(){
@@ -122,19 +138,31 @@ export async function showReader(context, identity) {
   document.title=(mode==="ja"?doc.title:doc.title_zh||doc.title)+" · 阅读 · 翻译工作台";
   choices.forEach(([value],i)=>controls[i].setAttribute("aria-pressed",String(value===mode)));
   rubyToggle.hidden=mode==="zh";rubyToggle.setAttribute("aria-pressed",String(readingsOn));
-  instruction.textContent=mode==="ja"&&pin?"双击日文，在段下展开中文":mode==="both"?"日中对照":mode==="zh"?"中文阅读":"日文原文";
+  shell.classList.toggle("tap-reading",tapEnabled && mode!=="zh");
+  rubyToggle.textContent=({smart:"重点读音",all:"全部读音",off:"不注音"})[rubyMode];
+  rubyToggle.title="切换重点读音、全部读音或不注音。自动假名仅供参考";
+  instruction.textContent=mode==="zh"?"中文阅读":
+    (tapEnabled?"点词查义":"日文原文")+(pin && mode==="ja"?" · 双击看中文":"");
   readingStatus.hidden=mode==="zh"||!readingsOn;
-  readingStatus.textContent=pending?"读音加载中…":readingsMessage||"自动读音";
-  const readings=new Map((pageReadings?.segments||[]).map(s=>[s.index,s.spans]));
+  readingStatus.textContent=pending?"加载中…":readingsMessage==="自动读音"?"":readingsMessage;
+  const readings=new Map((pageReadings?.segments||[]).map(s=>[s.index,s]));
+  const suggested=new Set();
   for(const [index,view] of views){
    view.ja.hidden=mode==="zh";view.zh.hidden=mode==="ja";
    view.trigger.hidden=mode!=="ja"||!translated();
-   renderJapanese(view.ja,view.source,readings.get(index),readingsOn&&mode!=="zh");
-   view.ja.classList.toggle("has-readings",readingsOn&&mode!=="zh"&&Boolean(readings.get(index)));
+   if(quick.anchor?.parentElement===view.ja)continue;
+   const row=readings.get(index);
+   if(tapEnabled && mode!=="zh") {
+    renderWords(view.ja,view.source,row,rubyMode,context.mastery,quick.seen,suggested);
+    view.ja.append(view.menu);
+   } else {
+    renderJapanese(view.ja,view.source,row?.spans,readingsOn&&mode!=="zh");
+    view.ja.classList.toggle("has-readings",readingsOn&&mode!=="zh"&&Boolean(row?.spans));
+   }
   }
  }
  async function loadReadings(){
-  if(!readingsOn||mode==="zh")return;
+  if((!readingsOn&&!tapEnabled)||mode==="zh")return;
   const cached=pages.get(page);
   if(cached){pageReadings=cached;readingsMessage=readingMessage(cached);applyMode();return;}
   if(pending?.page===page)return;
@@ -143,7 +171,7 @@ export async function showReader(context, identity) {
    segments:doc.segments.filter(s=>s.index>=win.start&&s.index<win.end)};
   pending={page,ticket};readingsMessage="";applyMode();
   try{
-   const query=new URLSearchParams({revision_id:revision,offset:expected.offset,limit:expected.limit});
+   const query=new URLSearchParams({revision_id:revision,offset:expected.offset,limit:expected.limit,with_words:true});
    const response=await context.api("documents/"+identity+"/readings?"+query);
    if(!context.active()||target!==page||pending?.ticket!==ticket)return;
    const accepted=pages.accept(ticket,target,response,expected);
@@ -157,7 +185,7 @@ export async function showReader(context, identity) {
   }
  }
  function draw(){
-  const win=readerWindow(doc.segments_total,page);page=win.page;taps.cancel();opened=null;views.clear();
+  const win=readerWindow(doc.segments_total,page);page=win.page;taps.cancel();quick.close(false);opened=null;views.clear();
   pages.begin(page);pending=null;pageReadings=pages.get(page)||null;readingsMessage="";
   article.replaceChildren(...doc.segments.filter(s=>s.index>=win.start&&s.index<win.end).map(s=>{
    const ja=h("p",{class:"reader-ja",lang:"ja"},s.source),zh=h("p",{class:"reader-zh",lang:"zh-Hans"},s.text||"此段尚无译文");
@@ -170,15 +198,31 @@ export async function showReader(context, identity) {
      neighbors.map(row=>h("section",{},h("h3",{},"第 "+(row.index+1)+" 段"),h("p",{lang:"zh-Hans"},row.text||"此段尚无译文")))):null);
    const actions=h("div",{class:"reader-actions"},reveal,context.studyActions?.(doc,s));
    const element=h("section",{class:"reader-paragraph","data-index":s.index},ja,zh,note,actions);
-   const revealActions=()=>{if(shell.classList.contains?.("reader-focus"))preservePosition(()=>{
-    for(const view of views.values())view.element.classList.toggle("show-actions",view.element===element);
-   },element);};
-   ja.addEventListener("click",revealActions);
+   const revealActions=()=>preservePosition(()=>{
+    const open=!element.classList.contains?.("show-actions");
+    for(const view of views.values()) {
+     const visible=view.element===element && open;
+     view.element.classList.toggle("show-actions",visible);
+     view.menu.setAttribute("aria-expanded",String(visible));
+    }
+   },element);
+   const menu=button("···",e=>{e.stopPropagation();quick.close();revealActions();},"paragraph-tools",
+    {"aria-label":"第 "+(s.index+1)+" 段工具","aria-expanded":"false"});
+   ja.addEventListener("click",event=>{
+    if(tapEnabled && quick.click(event,s,mode==="ja" && translated()))return;
+    revealActions();
+   });
+   ja.addEventListener("keydown",event=>quick.keydown(event,s));
    zh.addEventListener("click",revealActions);
-   views.set(s.index,{element,ja,zh,trigger:reveal,note,source:s.source});
+   views.set(s.index,{element,ja,zh,menu,trigger:reveal,note,source:s.source});
    reveal.addEventListener("click",()=>{taps.cancel();preservePosition(()=>setOpen(opened===s.index?null:s.index),element);});
-   ja.addEventListener("dblclick",event=>{if(mouseDoubleClick(event))openNote(s.index);});
-   ja.addEventListener("pointerdown",e=>taps.start(e,s.index),{passive:true});
+   ja.addEventListener("dblclick",event=>{
+    if(!event.target.closest?.(".tap-panel,.paragraph-tools") && mouseDoubleClick(event))openNote(s.index);
+   });
+   ja.addEventListener("pointerdown",e=>{
+    if(e.target.closest?.(".tap-panel,.paragraph-tools"))taps.cancel();
+    else taps.start(e,s.index);
+   },{passive:true});
    ja.addEventListener("pointermove",e=>taps.move(e),{passive:true});
    ja.addEventListener("pointercancel",()=>taps.cancel(),{passive:true});
    ja.addEventListener("pointerup",e=>{if(taps.end(e,s.index))openNote(s.index);},{passive:true});
@@ -190,6 +234,7 @@ export async function showReader(context, identity) {
  }
  async function loadPage(requested,targetIndex,restart=false){
   if(busy)return;
+  quick.close();
   const win=readerWindow(total,requested);busy=true;previous.disabled=true;next.disabled=true;
   try{
    if(win.page!==page){
@@ -209,6 +254,7 @@ export async function showReader(context, identity) {
  }
  function escape(event){
   if(event.key!=="Escape")return;
+  if(quick.close())return;
   if(!options.panel.hidden){options.close();options.trigger.focus({preventScroll:true});return;}
   if(opened===null)return;
   const view=views.get(opened),focused=view?.note.contains(document.activeElement);

@@ -919,3 +919,46 @@ test("offline book grid defaults to all local volumes, hides destructive actions
   assert.ok(locateButton(context.root,"移除"));
   assert.ok(locateButton(context.root,"固定"));
 });
+
+test("tap a non-recommended word, read and save, then continue at the same line",async t=>{
+  const {quickStudy,renderWords}=await import("../../studio/web/tap-study.js");
+  const previous=globalThis.window;
+  let y=0;
+  globalThis.window={innerHeight:640,scrollBy:(x,n)=>{y+=n;}};
+  t.after(()=>{globalThis.window=previous;});
+  const writes=[];
+  const {context}=setup(t,async(path,opts)=>{writes.push([path,opts.body]);return {};});
+  context.signal=new AbortController().signal;
+  const segment={index:32,source:"彼は断った。",text:"他拒绝了。"};
+  const doc={id:workId,revision_id:revision1,version_id:version1};
+  const token={start:2,text:"断った",lemma:"断る",reading:"ことわる",spoken:"ことわった",meaning:"拒绝",pos:"动词"};
+  const line=new Element("p");
+  const quick=quickStudy(context,doc,()=>90,()=>{});
+  renderWords(line,segment.source,{words:[token]},"smart",null,quick.seen);
+  const word=line.find(x=>x.attributes["data-at"]==="2");
+  assert.equal(line.textContent,segment.source);
+  word.dataset={at:"2"};
+  word.parentElement=line;
+  word.isConnected=true;
+  word.classList.remove=()=>{};
+  word.getBoundingClientRect=()=>({top:490-y});
+  word.after=node=>{
+    node.isConnected=true;node.getBoundingClientRect=()=>({bottom:720-y});
+    line.append(node);
+  };
+  line.querySelector=()=>word;
+  word.closest=selector=>selector===".tap-word"?word:null;
+  quick.click({target:word,detail:1},segment,false);
+  assert.match(line.textContent,/ことわった/);
+  assert.match(line.textContent,/原形 断る/);
+  assert.match(line.textContent,/拒绝/);
+  assert.ok(y>0);
+  assert.equal(writes.length,0);
+  locateButton(line,"收生词").click();
+  await setImmediate();
+  assert.equal(y,0);
+  assert.equal(line.textContent,segment.source);
+  assert.equal(writes[0][0],"documents/"+workId+"/study");
+  assert.deepEqual(writes[0][1],{revision_id:revision1,version_id:version1,index:32,word:"断った"});
+  assert.equal(quick.anchor,undefined);
+});
