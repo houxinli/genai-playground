@@ -1753,3 +1753,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 [随读查词](../../../apps/translation-studio/docs/specs/23-tap-study.md) 将词典信息按原文位置随本页注音一起加载。主动查询与推荐分离，正文和译文保持原样，查过的词仅在本次阅读中临时提示。
 
 [连续阅读与自动收词](../../../apps/translation-studio/docs/specs/24-read-flow.md) 取代独立全局标记及段尾菜单。原段落的身份和译文绑定保留，短句分组只用于阅读视图，点查时按原文段落内的实际位置入本。
+
+[Pixiv 账号同步](../../../apps/translation-studio/docs/specs/25-pixiv-link.md) 使用独立的 Mac 只读接单器，关注和收藏关系单独索引。同步只追加正文，不写回外站或覆盖已有版本。

@@ -1,7 +1,7 @@
 import {matches, snapshotURL, validateSnapshot} from "./offline-reader.js";
-import {providers,documentStates} from "./state.js";
+import {providers,documentStates,pixivFilters} from "./state.js";
 
-const allowed = ["search","author","creator","series","tag","provider","status","reading","favorite","sort"];
+const allowed = ["search","author","creator","series","tag","provider","status","reading","favorite","sort","pixiv"];
 
 export function setFilters(source) {
   const result = {};
@@ -21,6 +21,7 @@ export function setName(filters,active={}) {
   if (filters.provider) parts.push(providers[filters.provider] || filters.provider);
   if (filters.status) parts.push(documentStates[filters.status] || filters.status);
   if (filters.reading) parts.push(({reading:"阅读中",unread:"未读",finished:"已读完"})[filters.reading]);
+  if (filters.pixiv) parts.push(pixivFilters[filters.pixiv]);
   if (filters.favorite) parts.push("我的收藏");
   return parts.join(" / ") || "全部作品";
 }

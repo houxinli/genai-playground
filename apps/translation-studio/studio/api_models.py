@@ -59,7 +59,7 @@ class GlossaryInput(Input):
 
 
 class JobInput(Input):
-    kind: Literal["import", "download", "translate", "package", "upload"]
+    kind: Literal["import", "download", "translate", "package", "upload", "pixiv_sync"]
     payload: dict
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
 

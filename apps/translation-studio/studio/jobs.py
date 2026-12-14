@@ -128,6 +128,10 @@ class JobQueue:
                 if old["kind"] != kind or old["payload"] != encoded:
                     raise ConflictError("同一幂等键的任务参数已改变。")
                 return _decode(old)
+            if kind == "pixiv_sync" and db.execute(
+                "SELECT 1 FROM jobs WHERE kind='pixiv_sync' AND status IN ('queued','running')"
+            ).fetchone():
+                raise ConflictError("已有 Pixiv 同步任务，请前往任务页查看。")
             if kind == "translate" and payload.get("executor") == "codex":
                 previous = db.execute(
                     "SELECT * FROM jobs WHERE kind='translate' AND status IN ('queued','running') AND payload=?",
@@ -187,7 +191,20 @@ class JobQueue:
         )
         JobQueue._event(db, job_id, error or status, "error" if status == "failed" else "info")
 
-    def claim(self, worker_id, lease_seconds=60, *, codex=False):
+    def pixiv_pending(self, waiting_id=None):
+        """A missing local login leaves the user request cancellable, without taking a lease."""
+        with self._connection(write=bool(waiting_id)) as db:
+            row = db.execute("SELECT id,progress FROM jobs WHERE kind='pixiv_sync' AND status='queued' "
+                             "ORDER BY created_at,id LIMIT 1").fetchone()
+            if not row:
+                return None
+            if row["id"] == waiting_id and not row["progress"]:
+                message = "等待 Mac 读取 Pixiv 登录配置。请在导入页查看本机连接说明。"
+                db.execute("UPDATE jobs SET progress=?,updated_at=? WHERE id=?", (message, utc_now(), row["id"]))
+                self._event(db, row["id"], message)
+            return row["id"]
+
+    def claim(self, worker_id, lease_seconds=60, *, codex=False, pixiv=False, intended=None):
         if not worker_id or not 0 < lease_seconds <= 86400:
             raise ValidationError("租约参数无效。")
         with self._connection(write=True) as db:
@@ -207,14 +224,18 @@ class JobQueue:
                 """SELECT json_extract(payload,'$.document_id') AS doc FROM jobs
                    WHERE status='running' AND kind='translate' AND json_extract(payload,'$.executor')='codex'"""
             )) if codex else []
+            if pixiv and db.execute("SELECT 1 FROM jobs WHERE kind='pixiv_sync' AND status='running'").fetchone():
+                return None
             if len(active) >= 2:
                 return None
             busy = active[0]["doc"] if active else None
             row = db.execute(
                 """SELECT id FROM jobs WHERE status='queued'
+                   AND (kind='pixiv_sync')=?
+                   AND (? IS NULL OR id=?)
                    AND (kind='translate' AND coalesce(json_extract(payload,'$.executor'),'api')='codex')=?
                    AND (? IS NULL OR json_extract(payload,'$.document_id') IS NOT ?)
-                   ORDER BY created_at,id LIMIT 1""", (int(codex), busy, busy)
+                   ORDER BY created_at,id LIMIT 1""", (int(pixiv), intended, intended, int(codex), busy, busy)
             ).fetchone()
             if not row:
                 return None
@@ -302,6 +323,10 @@ class JobQueue:
     def retry(self, job_id):
         with self._connection(write=True) as db:
             row = self._row(db, job_id)
+            if row["kind"] == "pixiv_sync" and db.execute(
+                "SELECT 1 FROM jobs WHERE kind='pixiv_sync' AND status IN ('queued','running')"
+            ).fetchone():
+                raise ConflictError("已有 Pixiv 同步任务。")
             if row["kind"] == "translate" and db.execute(
                 "SELECT 1 FROM jobs WHERE kind='translate' AND payload=? AND status IN ('queued','running') AND id!=?",
                 (row["payload"], job_id),

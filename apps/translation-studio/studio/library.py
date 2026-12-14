@@ -199,16 +199,18 @@ class Library:
         result.pop("legacy_source_provisional", None)
         return result
 
-    def ingest(self, source: dict, *, commit_guard=nullcontext) -> dict:
+    def ingest(self, source: dict, *, commit_guard=nullcontext, only_new=False) -> dict:
         """Save the source revision and advance the source pointer under its document lock."""
         revision = _source_revision(source)
         directory = self._directory(revision["document_id"])
         with file_lock(directory / ".lock"), json_batch(commit_guard) as batch:
-            self._write_revision(directory, revision, batch)
             try:
                 summary = self._summary(directory)
             except NotFoundError:
                 summary = None
+            if only_new and summary:
+                return self._with_current(summary, self._current(directory))
+            self._write_revision(directory, revision, batch)
             if not summary or summary["revision_id"] != revision["id"] or summary.get("legacy_source_provisional"):
                 summary = self._set_revision(directory, revision, batch)
             return self._with_current(summary, self._current(directory))

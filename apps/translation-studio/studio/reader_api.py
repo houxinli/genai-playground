@@ -58,6 +58,11 @@ Search = Annotated[str, Query(max_length=500)]
 
 
 def register_reader(router: APIRouter, catalog, store):
+    @router.get("/pixiv/status")
+    def pixiv_status():
+        from .pixiv_bridge import status
+        return status(store.root)
+
     @router.post("/shelf")
     @router.get("/shelf")
     def shelf(offset: Offset = 0, limit: Annotated[int, Query(ge=1, le=100)] = 20, search: Search = "",
@@ -66,12 +71,13 @@ def register_reader(router: APIRouter, catalog, store):
               reading: Literal["", "unread", "reading", "finished"] = "", favorite: bool = False,
               sort: Literal["updated", "updated_asc", "recent", "recent_asc", "series", "series_desc"] = "updated",
               group: Literal["", "author", "series", "tag"] = "", author: Search = "", series: Search = "",
+              pixiv: Literal["", "following", "bookmarks", "picks", "r18"] = "",
               tag: Search = "", manifest: bool = False, query: TextSearch | None = None):
         if manifest and group:
             raise ValidationError("请选择具体的作品范围。")
         return catalog.shelf(store.all(), offset=offset, limit=limit, search=query.search if query else search, creator=creator,
                              provider=provider, status=status, reading=reading, favorite=favorite, sort=sort,
-                             group=group, author=author, series=series, tag=tag, manifest=manifest)
+                             group=group, author=author, series=series, tag=tag, manifest=manifest, pixiv=pixiv)
 
     @router.get("/documents/{document_id}/offline")
     def snapshot(document_id: str, revision_id: ObjectID, version_id: ObjectID | None = None,

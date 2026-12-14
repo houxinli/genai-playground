@@ -1,4 +1,5 @@
 import { offerPack, transferStatus } from "./pack-controls.js";
+import {pixivFilters} from "./state.js";
 import { directories, workGroups, jumpPages } from "./collections.js";
 import { provenancePanel } from "./provenance-panel.js";
 import { exchangePanel } from "./agent-exchange.js";
@@ -95,6 +96,7 @@ export async function showLibrary(context) {
     type: "search", maxlength: 500, value: filters.search || "", placeholder: "标题、作者、系列、标签或作品 ID", "aria-label": "搜索作品",
   });
   const creator = select([], filters.creator);
+  const pixiv=select([["","全部作品"],...Object.entries(pixivFilters)],filters.pixiv,{name:"pixiv"});
   const provider = select([["", "全部来源"], ...Object.entries(providers)], filters.provider);
   const status = select([["", "全部译文状态"], ...Object.entries(documentStates)], filters.status);
   const reading = select([
@@ -247,7 +249,7 @@ export async function showLibrary(context) {
     tableRegion.replaceChildren(table, ...[pages].filter(Boolean));
   }
 
-  const fields = { search, creator, provider, status, reading, favorite, sort };
+  const fields = { search, creator, provider, status, reading, favorite, sort, pixiv };
   const change = (key,value) => {
     if (key==="all") {
       for (const field of Object.keys(filters)) delete filters[field];
@@ -280,9 +282,9 @@ export async function showLibrary(context) {
     });
   }
   context.signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
-  const more = h("details", {class:"shelf-more", open:Boolean(filters.creator||filters.provider||filters.reading||filters.status)},
+  const more = h("details", {class:"shelf-more", open:Boolean(filters.creator||filters.provider||filters.reading||filters.status||filters.pixiv)},
     h("summary", {}, "筛选"), h("div",{class:"shelf-extra"},
-      field("阅读", reading), field("翻译", status), field("作者", creator), field("来源", provider)));
+      field("阅读", reading), field("翻译", status), field("作者", creator), field("来源", provider),field("Pixiv 联动",pixiv)));
   tableRegion.tabIndex = -1;
   const orderHint = h("small",{class:"quiet",hidden:true});
   const panel = h("section", { class: "panel library-panel", "aria-label": "作品列表" },
