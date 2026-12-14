@@ -266,8 +266,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @router.get("/documents/{document_id}/readings")
     def document_readings(document_id: str, revision_id: str, offset: Offset = 0,
-                          limit: Annotated[int, Query(ge=1, le=60)] = 60) -> dict:
-        return readings.page(library.get_revision(document_id, revision_id), offset, limit)
+                          limit: Annotated[int, Query(ge=1, le=60)] = 60, with_words: bool = False) -> dict:
+        from .lexicon import add_tap_words
+        source = library.get_revision(document_id, revision_id)
+        page = readings.page(source, offset, limit)
+        return add_tap_words(settings.data_dir, source, page, catalog.common_kanji) if with_words else page
 
     @router.get("/documents/{document_id}/versions/{version_id}")
     def document_version(

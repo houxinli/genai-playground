@@ -190,8 +190,11 @@ class ReadingStore:
 
     def lookup(self, document_id, revision_id, index):
         self._check(document_id, revision_id, index)
-        text = self.library.get_revision(document_id, revision_id)["segments"][index]["source"]
-        result = lookup_segment(self.root, text)
+        from .lexicon import story_terms, story_vocabulary
+        source = self.library.get_revision(document_id, revision_id)
+        text = source["segments"][index]["source"]
+        terms = story_terms(source["metadata"])
+        result = story_vocabulary(self.root, text, terms) if terms else lookup_segment(self.root, text)
         with self.db() as db:
             rows = db.execute("""SELECT id,word,note,seq FROM cards WHERE document_id=? AND revision_id=?
                                  AND position=? AND word!=''""", (document_id, revision_id, index))
@@ -219,8 +222,15 @@ class ReadingStore:
         snapshot = {"title": doc["title"], "version_id": version_id, "source": segment["source"],
                     "translation": segment["text"], "created_at": utc_now()}
         if word:
-            result = lookup_segment(self.root, segment["source"])
+            from .lexicon import story_terms, story_vocabulary
+            terms = story_terms(doc["metadata"])
+            result = (story_vocabulary(self.root, segment["source"], terms) if terms
+                      else lookup_segment(self.root, segment["source"]))
             token = next((tok for tok in result["tokens"] if tok["text"] == word), None)
+            if not token:
+                from .lexicon import tap_words
+                candidates = tap_words(self.root, [segment["source"]])[0]
+                token = next((tok for tok in candidates if tok["text"] == word), None)
             if not token:
                 raise ValidationError("没有找到对应的日文词语。")
             snapshot.update(token=token, credit={k: v for k, v in result.items() if k != "tokens"})

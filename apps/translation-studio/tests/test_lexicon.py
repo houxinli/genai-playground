@@ -102,3 +102,28 @@ def test_build_and_lookup_selects_correct_reading_pos_priority_and_normalization
     with pytest.raises(ValueError, match="uncertain.csv"):
         build_lexicon.build(tmp_path, path)
     assert path.read_bytes() == before
+
+
+def test_tap_words_exact_offsets_and_later_inflections(tmp_path):
+    from studio.lexicon import tap_words
+    source="　🌙猫が走りました。猫は走る。"
+    [items]=tap_words(tmp_path,[source])
+    assert [w["text"] for w in items if w["lemma"]=="猫"]==["猫","猫"]
+    assert [w["text"] for w in items if w["lemma"]=="走る"]==["走りました","走る"]
+    assert any(w["text"]=="は" and w["pos"]=="助词" and w["meaning"] for w in items)
+    assert next(w for w in items if w["text"]=="走りました")["spoken"]=="はしりました"
+    for word in items:
+        start=word["start"]
+        assert source[start:start+len(word["text"])]==word["text"]
+    assert tap_words(tmp_path,["猫"*3000])==[[]]
+
+
+def test_story_names_are_scoped_and_join_split_morphemes(tmp_path):
+    from studio.lexicon import apply_terms, tap_words, story_terms
+    source="綱手が自来也と会った。"
+    [words]=tap_words(tmp_path,[source])
+    assert apply_terms(source,words,story_terms({"tags":["別の作品"]}))==words
+    named=apply_terms(source,words,story_terms({"tags":["NARUTO"]}))
+    assert named[0]["pos"]=="作品用语" and named[0]["reading"]=="つなで"
+    assert any(w["text"]=="自来也" and w["reading"]=="じらいや" for w in named)
+    assert "".join(w["text"] for w in named)==source[:-1]

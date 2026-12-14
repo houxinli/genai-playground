@@ -3,6 +3,7 @@
 import os
 import re
 import unicodedata
+from collections import Counter
 from threading import Lock
 
 from .collections import classify, collection_order, entries, with_labels
@@ -49,6 +50,7 @@ class Catalog:
         self._cache: dict[str, tuple[tuple, dict]] = {}
         self._lock = Lock()
         self._index: dict[str, dict] = {}
+        self.common_kanji: frozenset[str] = frozenset()
 
     def list_documents(self) -> list[dict]:
         return self._snapshot()[0]
@@ -59,6 +61,7 @@ class Catalog:
             if not self._root.is_dir():
                 self._cache.clear()
                 self._index = {}
+                self.common_kanji = frozenset()
                 return [], {}
             cache, index = {}, {}
             with os.scandir(self._root) as entries:
@@ -85,7 +88,12 @@ class Catalog:
                         except NotFoundError:
                             continue
                         index[revision] = classify(doc, source_data["metadata"])
+                        # Count a character at most once per work to avoid overweighting long stories.
+                        index[revision]["kanji"] = "".join(sorted(set(re.findall("[一-鿿]", source_data["text"]))))
                     cache[entry.name] = cached
+            if index.keys() != self._index.keys():
+                counts = Counter(ch for item in index.values() for ch in item["kanji"])
+                self.common_kanji = frozenset(ch for ch, _ in sorted(counts.items(), key=lambda pair: (-pair[1],pair[0]))[:600])
             self._index = index
             self._cache = cache
         documents = [summary.copy() for _, summary in cache.values()]
