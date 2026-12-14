@@ -2,7 +2,7 @@
   "schema_version": 1,
   "task_id": "local-20261213-pixiv-link",
   "title": "Pixiv 账号联动",
-  "status": "active",
+  "status": "blocked",
   "branch": "feat/studio-pixiv-link",
   "objective": "从原有本机连接读取授权的小说收藏和关注列表，追加私有书库并独立标记来源。",
   "github": {
@@ -29,7 +29,20 @@
   ],
   "decisions": [],
   "open_questions": [],
-  "blockers": [],
+  "blockers": [
+    {
+      "id": "local-pixiv",
+      "summary": "Mac 接单器尚未获得可读的 Pixiv 登录配置。",
+      "attempts": [
+        "原有项目登录文件打开超时",
+        "接单器收到请求并报告等待配置"
+      ],
+      "needs": [
+        "在 Mac 授权读取原配置或在接单目录配置有效的本机连接"
+      ],
+      "status": "active"
+    }
+  ],
   "plan": [
     {
       "id": "S1",
@@ -55,7 +68,7 @@
   ],
   "next_action": {
     "step_id": "S2",
-    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "instruction": "本机可读取 Pixiv 连接后核验待处理的首次同步任务及作品库数量",
     "acceptance": [
       "线上资源完整，受限作品仅经授权访问，核验账号同步和入库数量"
     ]
@@ -70,29 +83,41 @@
         "command": "make studio-test",
         "status": "passed",
         "summary": "298 Python and 88 Node tests passed",
-        "timestamp": "2026-12-14T07:58:24.180551+00:00"
+        "timestamp": "2026-12-14T08:13:15.796583+00:00"
       },
       {
         "command": "conda run -n llm python -m pytest tasks/translation/src -q",
         "status": "passed",
         "summary": "554 passed",
-        "timestamp": "2026-12-14T07:58:24.180551+00:00"
+        "timestamp": "2026-12-14T08:13:15.796583+00:00"
       },
       {
         "command": "Simulated Pixiv connection",
         "status": "passed",
         "summary": "Private and public pagination, read-only sync, duplicate prevention, cancellation, authorization and UI tests.",
-        "timestamp": "2026-12-14T07:58:24.180551+00:00"
+        "timestamp": "2026-12-14T08:13:15.796583+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-14T08:13:15.796583+00:00"
+      },
+      {
+        "command": "Production deployment and waiting state",
+        "status": "passed",
+        "summary": "Paperbridge 99d36aa deployed. Verified 39 public assets, private API 401 responses, Mac polling, a queued request waiting for local login, and unchanged library count. Real account import pending.",
+        "timestamp": "2026-12-14T08:13:15.796583+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-pixiv-link-tests",
-    "timestamp": "2026-12-14T07:58:24.180551+00:00",
+    "checkpoint_id": "cp-pixiv-link-release",
+    "timestamp": "2026-12-14T08:13:15.796583+00:00",
     "agent": "codex",
-    "observed_head": "355b5e5caa0e6129023e6c5cb237fadc266cc710",
-    "summary": "Implemented Pixiv account linking and tested with synthetic responses."
+    "observed_head": "6197af2d65e5ce1f3500d23840ae518b7464538a",
+    "summary": "Paperbridge 99d36aa deployed. Verified 39 public assets, private API 401 responses, Mac polling, a queued request waiting for local login, and unchanged library count. Real account import pending."
   },
   "next_task": null
 }
