@@ -53,7 +53,13 @@ export async function cacheBook(books,initial,api) {
   const {id,revision_id,version_id,reading,title,segment_count,title_zh} = initial;
   const openedAt=readTime();
   const previous = await books.get(id);
-  if (matches(previous,initial) && (!initial.guide || previous.guide?.id===initial.guide.id)) {
+  const intact=!initial.guide || (previous?.guide?.id && previous.guide.id===initial.guide.id &&
+    Array.from({length:Math.ceil(segment_count/60)},(_,i)=>i*60).every(offset=>{
+      const page=previous.annotations?.[offset];
+      return page?.segments?.length===Math.min(60,segment_count-offset) &&
+        page.segments.every(s=>Array.isArray(s.spans));
+    }));
+  if (matches(previous,initial) && intact) {
     await books.touch(id,reading,openedAt);
     return previous;
   }
@@ -174,7 +180,7 @@ export async function openReader(context,id,query) {
     const offset=Number(query.get("offset"));
     const limit=Number(query.get("limit"));
     const cachedPage=cached?.revision_id===initial.revision_id && cached.annotations?.[offset];
-    if (reading && cachedPage?.word_version===4 && cachedPage.limit===limit && cachedPage.segments.every(s=>Array.isArray(s.words))) return cachedPage;
+    if (reading && cachedPage?.word_version===4 && cachedPage.limit===limit && cachedPage.segments.every(s=>s.spans!=null && Array.isArray(s.words))) return cachedPage;
     if (!local || (reading && !context.disconnected && navigator.onLine!==false)) {
       try {
         const result = await api(route,{...options,timeout:reading?10000:2500});

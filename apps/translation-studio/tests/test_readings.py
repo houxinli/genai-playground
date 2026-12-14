@@ -28,6 +28,21 @@ def test_oov_and_invalid_offsets_do_not_invent_readings():
  assert reading_spans("未知",tokenize=lambda _: [Token()])==[{"text":"未知","reading":None}]
  assert reading_spans("別語",tokenize=lambda _: [Token()]) is None
 
+def test_zero_width_punctuation_after_ellipsis_preserves_neighbors():
+ class Token:
+  def __init__(self,a,b,t,r):self.a,self.b,self.t,self.r=a,b,t,r
+  def begin(self):return self.a
+  def end(self):return self.b
+  def surface(self):return self.t
+  def reading_form(self):return self.r
+  def is_oov(self):return False
+  def part_of_speech(self):return ("補助記号","句点")
+ tokens=[Token(0,1,"雨","アメ"),Token(1,2,"…","…"),Token(2,2,"","."),Token(2,3,"駅","エキ")]
+ assert reading_spans("雨…駅",tokenize=lambda _:tokens)==[
+  {"text":"雨","reading":"あめ"},{"text":"…","reading":None},{"text":"駅","reading":"えき"}]
+ tokens[2]=Token(2,2,"別",".")
+ assert reading_spans("雨…駅",tokenize=lambda _:tokens) is None
+
 def test_service_bounds_and_failure_leave_original_available():
  service=ReadingService(analyze=lambda text: (_ for _ in ()).throw(RuntimeError("private-body")))
  source={"id":"r","title":"title","segments":[{"index":0,"source":"漢字"}]}

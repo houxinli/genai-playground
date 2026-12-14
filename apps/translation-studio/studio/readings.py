@@ -21,6 +21,10 @@ def _convert(text, tokenize):
     spans=[];cursor=0
     for token in tokenize(text):
         start,end=token.begin(),token.end()
+        # Sudachi 展开省略号时可能产生无表面文本的额外句点。
+        if (0<=cursor<=start==end<=len(text) and token.surface()==""
+                and token.part_of_speech()[:2]==("補助記号","句点")):
+            continue
         if not 0<=cursor<=start<end<=len(text) or text[start:end]!=token.surface():
             raise ValueError("Invalid reading alignment")
         if start>cursor:spans.append((text[cursor:start],None))
