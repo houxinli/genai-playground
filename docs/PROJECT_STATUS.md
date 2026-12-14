@@ -13,6 +13,8 @@
 
 [阅读契约](../apps/translation-studio/docs/specs/26-reading-books.md)定义由原作品生成整书目录，以及书签、划线、离线回传和按选区精读。作品 ID 和译文溯源沿用原文件，私有记录使用工作台现有 SQLite 数据目录，浏览器保存加密目录与待发标注。OpenAI 项目凭据与原翻译接口隔离，仅显式点按时请求精读。
 
+[随文精读版](../apps/translation-studio/docs/specs/28-study-editions.md)将重点表达和读音绑定到译文哈希，移动端整章下载时预存注音。个人精读使用 Mac 上的 Terra。
+
 ## Start Here
 
 建议按下面顺序建立上下文：

@@ -5,7 +5,7 @@ import {quickStudy,renderWords} from "./tap-study.js";
 import { openReader } from "./offline-reader.js";
 import { provenancePanel } from "./provenance-panel.js";
 import { readerWindow, readingMode, TouchTap } from "./reader-state.js";
-import { ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
+import { lessonPart, ReadingPages, renderJapanese, readingMessage, headingIsJapanese, mouseDoubleClick } from "./reader-aids.js";
 import { passageSearch } from "./passage-search.js";
 import { openTranslation } from "./translation-picker.js";
 import { button, h, linkButton } from "./ui.js";
@@ -73,6 +73,31 @@ export async function showReader(context, identity) {
   context.back&&button("← 返回",context.back,"quiet-button focus-back"),
   h("div",{class:"reader-hints"},options.progress,instruction,readingStatus),
   syncError,context.pendingProgress,options.panel);
+ const indices=initial.guide?.indices||[];
+ let focusIndex=null;
+ const lessonStatus=h("small",{class:"quiet"});
+ const changeLesson=async direction=>{
+   if(busy || !indices.length)return;
+   const base=focusIndex??position.index;
+   const first=focusIndex==null;
+   const goal=direction>0?(indices.find(i=>first?i>=base:i>base)??indices[0]):
+     ([...indices].reverse().find(i=>i<base)??indices.at(-1));
+   await loadPage(Math.floor(goal/60),goal);
+   const part=views.get(goal)?.focusPart;
+   if(!part || !context.active())return;
+   setOpen(part);
+   focusIndex=goal;
+   lessonStatus.textContent="精读 "+(indices.indexOf(goal)+1)+" / "+indices.length;
+   const node=mode==="zh"?part.zh:part.ja;
+   window.scrollBy(0,node.getBoundingClientRect().top-line()-6);
+ };
+ const lessons=indices.length?h("div",{class:"edition-nav"},
+   lessonStatus,button("上一个",()=>changeLesson(-1),"quiet-button",{"aria-label":"上一个精读点"}),
+   button("下一个",()=>changeLesson(1),"quiet-button",{"aria-label":"下一个精读点"})):null;
+ if(lessons) {
+   lessonStatus.textContent="精读 · "+indices.length;
+   options.progress.after(lessons);
+ }
  const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
  const sequence=(initial.offline?context.device?.sequence:context.libraryState?.sequence) || [];
  const sequencePath=initial.offline?"#/offline/":"#/read/";
@@ -135,6 +160,13 @@ export async function showReader(context, identity) {
   for (const view of views.values()) {
    const active=view.parts.includes(part);
    view.actions.hidden=!active;
+   if (view.lesson) {
+     view.lesson.hidden=!(active && part===view.focusPart);
+     if(active && part===view.focusPart){
+       focusIndex=view.lessonIndex;
+       lessonStatus.textContent="精读 "+(indices.indexOf(focusIndex)+1)+" / "+indices.length;
+     }
+   }
    view.element.classList.toggle("show-actions",active);
    for (const piece of view.parts) {
     const selected=piece===part;
@@ -145,7 +177,10 @@ export async function showReader(context, identity) {
     piece.zh.classList.toggle("inline-translation",mode==="ja" && selected);
     piece.ja.classList.toggle("selected-sentence",selected);
    }
-   if (active) part.zh.after?.(view.actions);
+   if (active) {
+     part.zh.after?.(view.actions);
+     if(view.lesson)view.actions.before(view.lesson);
+   }
   }
   opened=part;
  }
@@ -223,7 +258,18 @@ export async function showReader(context, identity) {
    const actions=h("div",{class:"reader-actions",hidden:true},context.studyActions?.(doc,s));
    const element=h("section",{class:"reader-paragraph","data-index":s.index});
    const parts=sentencePairs(s.source,s.text,shortPairs);
-   views.set(s.index,{element,actions,parts,source:s.source});
+   const view={element,actions,parts,source:s.source};
+   views.set(s.index,view);
+   if(s.study && initial.guide) {
+     const note=s.study;
+     view.focusPart=lessonPart(parts,note);
+     view.lessonIndex=s.index;
+     if(view.focusPart)view.focusPart.note=note;
+     view.lesson=h("aside",{class:"edition-note",hidden:true,"aria-label":"随文精读"},
+       h("div",{class:"edition-term"},h("strong",{lang:"ja"},note.term),h("span",{lang:"ja"},note.reading)),
+       h("strong",{},note.meaning),h("p",{},note.analysis),
+       h("small",{},"随文精读 · "+initial.guide.model+" · 已随译文保存，AI 讲解供参考"));
+   }
    for(const part of parts) {
     const ja=part.ja=h("p",{class:"reader-ja",lang:"ja",tabindex:"0","aria-expanded":"false"},part.source);
     const zh=part.zh=h("p",{class:"reader-zh",lang:"zh-Hans",tabindex:"0","aria-expanded":"false"},part.text||"此段尚无译文");
@@ -258,6 +304,7 @@ export async function showReader(context, identity) {
     }
     element.append(ja,zh);
    }
+   if(view.lesson)element.append(view.lesson);
    element.append(actions);
    if(context.view?.expandedStudy===s.index) setOpen(parts[0]);
    return element;
@@ -301,7 +348,7 @@ export async function showReader(context, identity) {
  shell.append(...[h("header",{class:"reader-heading"},
   h("div",{class:"reader-back"},h("a",{href:"#/offline"},"← 书架"),
    !initial.offline&&h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
-  bookNav?.badge,heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"),context.deviceControls||
+  bookNav?.badge,heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"+(indices.length?" · 双击点线处看精读":"")),context.deviceControls||
     (context.device===null&&h("a",{href:"#/offline",class:"quiet"},"此浏览器暂不能离线保存"))),
   toolbar,bookNav?.remote,bookNav?.transfer,!initial.offline&&provenancePanel(context,doc),
   !initial.offline&&!pin&&h("div",{class:"reader-translate"},

@@ -1,4 +1,8 @@
 import {h} from "./ui.js";
+export function lessonPart(parts,note) {
+  if(!note)return null;
+  return parts.find(p=>note.start>=p.cp && note.start<p.cp+Array.from(p.source).length);
+}
 export function validSpans(spans, source) {
  return Array.isArray(spans) && spans.every(s=>s && typeof s.text==="string" && s.text.length>0 &&
    (s.reading===null || typeof s.reading==="string" && /^[ぁ-ゖーゝゞ]+$/u.test(s.reading))) &&

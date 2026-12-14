@@ -305,6 +305,10 @@ def tap_words(data_dir: Path, texts: list[str]) -> list[list[dict]]:
 
 # Story-specific senses are applied only to novels carrying the corresponding fandom tag.
 _NINJA_TERMS = {
+    "日向ヒナタ": ("ひゅうがひなた", "日向雏田。这里「日向」是家族姓氏。"),
+    "白眼": ("びゃくがん", "白眼，日向一族的瞳术。"),
+    "千手綱手": ("せんじゅつなで", "千手纲手。"),
+    "ヒナタ": ("ひなた", "雏田。"),
     "綱手": ("つなで", "纲手，木叶的第五代火影。"),
     "自来也": ("じらいや", "自来也，木叶三忍之一。"),
     "カカシ": ("かかし", "卡卡西，木叶忍者。"),
@@ -320,12 +324,13 @@ def story_terms(metadata: dict) -> dict:
     labels = metadata.get("tags", [])
     if isinstance(labels, str):
         labels = labels.split(",")
-    if isinstance(labels, list) and any(str(t).strip() in ("NARUTO", "NARUTO疾風伝", "火影忍者") for t in labels):
+    if isinstance(labels, list) and any(str(t).strip() in ("NARUTO", "NARUTO疾風伝", "火影忍者", "綱手", "千手綱手", "綱手姫") for t in labels):
         return _NINJA_TERMS
     return {}
 
 
 _IDIOMS = {
+    "消化試合": ("しょうかじあい", "结果已定后剩下的比赛，也比喻只为走完流程的事。"),
     "瞠目結舌": ("どうもくけつぜつ", "惊得瞪大眼睛，说不出话。瞠目（どうもく）＋結舌（けつぜつ）。"),
     "一目瞭然": ("いちもくりょうぜん", "一看就明白，清清楚楚。"),
     "呆然自失": ("ぼうぜんじしつ", "惊呆了，一时回不过神。"),
@@ -370,5 +375,5 @@ def add_tap_words(data_dir: Path, source: dict, page: dict, common_kanji: frozen
             if common_kanji and any("一" <= c <= "鿿" and c not in common_kanji for c in word["lemma"]):
                 word["uncommon"] = True
     page["dictionary"] = _CREDITS
-    page["word_version"] = 3
+    page["word_version"] = 4
     return page

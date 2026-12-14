@@ -1,3 +1,13 @@
+.edition-nav,.edition-term {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.reader-toolbar .edition-nav .button {padding:.2rem .38rem;min-height:2rem;font-size:.86rem;}
+.edition-nav small {white-space:nowrap;font-variant-numeric:tabular-nums;}
+.reader-shell .guided-expression {text-decoration:underline dotted;text-underline-offset:.32em;text-decoration-color:var(--green);}
+.edition-note {padding:.85rem 1rem;margin:.45rem 0 .8rem;border-radius:10px;border-left:3px solid var(--green);
+ background:var(--green-bg);color:var(--ink);font-size:.98rem;line-height:1.72;overflow-wrap:anywhere;}
+.edition-term {color:var(--green-dark);font-size:1.08rem;gap:.3rem .85rem;}
+.edition-term span {font-size:.95rem;}
+.edition-note p {margin:.38rem 0;}
+.edition-note small {font-size:.77rem;color:var(--muted);}
 .book-sheet {
   color:var(--ink); background:var(--paper); border:0; border-radius:18px;
   box-shadow:0 12px 70px #11271640; padding:0; width:min(36rem,95vw); max-height:85dvh;

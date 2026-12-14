@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261214-study-editions",
+  "title": "随文精读版",
+  "status": "active",
+  "branch": "feat/studio-study-editions",
+  "objective": "比较日语小说翻译与精读，核验并发布学习包",
+  "github": {
+    "issue": null,
+    "pull_request": null
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261214-study-editions",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/28-study-editions.md",
+      "purpose": "三模型抽样与整章对照、注音和精读卡",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "精读版绑定与离线显示",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "抽样盲评和译文检查",
+        "精读包与译文绑定、下载和跨页跳转"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "上线验证与外部连接",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "逐篇回读译文、注音、讲解与溯源，验证 Mac 端模型"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "acceptance": [
+      "逐篇回读译文、注音、讲解与溯源，验证 Mac 端模型"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "313 Python and 94 Node tests passed",
+        "timestamp": "2026-12-14T17:44:10.054055+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-14T17:44:10.054055+00:00"
+      },
+      {
+        "command": "Mobile and desktop Chromium",
+        "status": "passed",
+        "summary": "Local synthetic book. Verified guided notes on an unseen offline page, readings, search, bookmarks, and resume.",
+        "timestamp": "2026-12-14T17:44:10.054055+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-study-editions-tests",
+    "timestamp": "2026-12-14T17:44:10.054055+00:00",
+    "agent": "codex",
+    "observed_head": "38c4c5239fbd29908bda64bbf4cc8c5fcfc81685",
+    "summary": "Guided editions tested locally; source- and translation-bound imports require production verification."
+  },
+  "next_task": null
+}

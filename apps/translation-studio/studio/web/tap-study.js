@@ -56,6 +56,8 @@ export function renderWords(node,source,row,mode,seen,suggested=new Set(),piece=
     if (!token) return text;
     const item=h("span",{class:"tap-word","data-at":at+piece.at,role:"button",tabindex:first?"0":"-1"});
     first=false;
+    if(piece.note && token.start < piece.note.start+Array.from(piece.note.term).length &&
+      token.start+Array.from(text).length>piece.note.start)item.classList.add("guided-expression");
     item.tapToken=token;
     let show=shouldRead(token,mode,seen) && /[\p{Script=Han}々]/u.test(text) && kana.test(token.spoken||"");
     if (show && mode==="smart" && !seen.has(keyFor(token))) {
