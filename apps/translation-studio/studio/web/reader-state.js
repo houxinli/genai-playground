@@ -1,9 +1,3 @@
-export function readingContext(segments, index) {
-  const at = segments.findIndex(segment => segment.index === index);
-  return at < 0 ? [] : segments.slice(Math.max(0, at - 1), at + 2)
-    .map(segment => ({ ...segment, current: segment.index === index }));
-}
-
 export function readerWindow(total, requested, size = 60) {
   const pages = Math.max(1, Math.ceil(total / size));
   const page = Math.max(0, Math.min(pages - 1, requested));

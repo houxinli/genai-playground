@@ -2,7 +2,6 @@
 export function parentRoute(hash) {
   const [section,id,sub] = hash.replace(/^#\/?/,"").split("/");
   if (section==="read") return "library";
-  if (section==="mastery") return "study";
   if (section==="library" && sub==="versions" && /^[a-f0-9]{64}$/.test(id)) return "library/"+id;
   if (id && ["library","study","jobs","offline","imports"].includes(section)) return section;
   return section && section!=="overview" ? "overview" : "";

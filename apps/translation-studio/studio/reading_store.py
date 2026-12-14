@@ -27,14 +27,10 @@ CREATE TABLE IF NOT EXISTS cards(
     mastered INTEGER DEFAULT 0, updated_at TEXT NOT NULL, seq INTEGER DEFAULT 1,
     UNIQUE(document_id, revision_id, position, word)
 );
+CREATE INDEX IF NOT EXISTS cards_lemma ON cards(
+    json_extract(snapshot,'$.token.lemma'),json_extract(snapshot,'$.token.reading')
+) WHERE word!='';
 CREATE INDEX IF NOT EXISTS cards_recent ON cards(updated_at DESC, id);
-CREATE TABLE IF NOT EXISTS mastery(
-    kind TEXT NOT NULL, name TEXT NOT NULL, reading TEXT NOT NULL, state TEXT NOT NULL,
-    seq INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(kind,name,reading)
-);
-INSERT OR IGNORE INTO mastery(kind,name,reading,state,seq,updated_at)
-SELECT 'word', json_extract(snapshot,'$.token.lemma'), coalesce(json_extract(snapshot,'$.token.reading'),''),
-       'known',1,max(updated_at) FROM cards WHERE word!='' GROUP BY 2,3 HAVING min(mastered)=1;
 """
 
 
@@ -157,37 +153,6 @@ class ReadingStore:
         for segment in doc["segments"]:
             segment["bookmark"] = marks.get(segment["index"])
 
-    def mastery(self) -> list[dict]:
-        with self.db() as db:
-            return list(db.execute("SELECT * FROM mastery ORDER BY updated_at DESC"))
-
-    @staticmethod
-    def _mark(db, kind, name, reading, state, expected_seq=None, skip_card=None):
-        key = kind, name.strip(), reading.strip()
-        if (not key[1] or (kind == "grammar" and key[2]) or
-                any(not text.isprintable() for text in key[1:])):
-            raise ValidationError("学习项目格式无效。")
-        query = "SELECT * FROM mastery WHERE kind=? AND name=? AND reading=?"
-        current = db.execute(query, key).fetchone()
-        if current and current["state"] == state:
-            return current
-        if expected_seq is not None and expected_seq != (current["seq"] if current else 0):
-            raise ConflictError("其他设备已修改这个学习项目。")
-        db.execute("""INSERT INTO mastery(kind,name,reading,state,seq,updated_at) VALUES(?,?,?,?,1,?)
-                      ON CONFLICT(kind,name,reading) DO UPDATE SET
-                        state=excluded.state,seq=seq+1,updated_at=excluded.updated_at""", (*key, state, utc_now()))
-        if kind == "word":
-            known = int(state == "known")
-            db.execute("""UPDATE cards SET mastered=?,seq=seq+1 WHERE word!='' AND id IS NOT ? AND mastered!=?
-                          AND json_extract(snapshot,'$.token.lemma')=?
-                          AND coalesce(json_extract(snapshot,'$.token.reading'),'')=?""",
-                       (known, skip_card, known, *key[1:]))
-        return db.execute(query, key).fetchone()
-
-    def mark(self, *, kind: str, name: str, reading: str, state: str, expected_seq: int) -> dict:
-        with self.db(True) as db:
-            return self._mark(db, kind, name, reading, state, expected_seq)
-
     def lookup(self, document_id, revision_id, index):
         self._check(document_id, revision_id, index)
         from .lexicon import story_terms, story_vocabulary
@@ -199,51 +164,61 @@ class ReadingStore:
             rows = db.execute("""SELECT id,word,note,seq FROM cards WHERE document_id=? AND revision_id=?
                                  AND position=? AND word!=''""", (document_id, revision_id, index))
             saved = {r["word"]: r for r in rows}
-            familiar = {(row["name"], row["reading"]) for row in db.execute(
-                "SELECT name, reading FROM mastery WHERE kind='word' AND state='known'"
-            )}
         refs = lookup_index(self.root)
         tokens = []
         for token in result["tokens"]:
             word = token | {"saved": saved.get(token["text"])}
-            if (token["lemma"], token.get("reading", "")) in familiar:
-                word["familiar"] = True
             if ref := evidence(refs, token["lemma"]):
                 word["exam"] = ref
             tokens.append(word)
         return {**result, "tokens": tokens}
 
-    def add(self, document_id, *, revision_id, index, version_id, word="", note=""):
+    def add(self, document_id, *, revision_id, index, version_id, word="", note="", capture_id=None, word_offset=None):
+        if capture_id is not None:
+            require_id(capture_id)
+            if not word or note or word_offset is None:
+                raise ValidationError("自动收词需要词形和原文位置。")
         self._check(document_id, revision_id, index)
-        doc = self.library.get_document(document_id, version_id)
+        doc = self.library.get_document(document_id, None if capture_id else version_id)
+        if capture_id:
+            version_id = doc["version_id"]
         if doc["revision_id"] != revision_id or doc["version_id"] != version_id:
             raise ConflictError("译文版本已变化，请刷新后再收藏。")
         segment = doc["segments"][index]
         snapshot = {"title": doc["title"], "version_id": version_id, "source": segment["source"],
                     "translation": segment["text"], "created_at": utc_now()}
         if word:
-            from .lexicon import story_terms, story_vocabulary
+            from .lexicon import story_terms, story_vocabulary, tap_words, apply_terms, credits
             terms = story_terms(doc["metadata"])
-            result = (story_vocabulary(self.root, segment["source"], terms) if terms
-                      else lookup_segment(self.root, segment["source"]))
-            token = next((tok for tok in result["tokens"] if tok["text"] == word), None)
-            if not token:
-                from .lexicon import tap_words
-                candidates = tap_words(self.root, [segment["source"]])[0]
-                token = next((tok for tok in candidates if tok["text"] == word), None)
+            if capture_id is not None:
+                text = segment["source"]
+                words = apply_terms(text, tap_words(self.root, [text])[0], terms)
+                token = next((w for w in words if w["start"] == word_offset and w["text"] == word), None)
+                result = credits()
+            else:
+                result = (story_vocabulary(self.root, segment["source"], terms) if terms
+                          else lookup_segment(self.root, segment["source"]))
+                token = next((tok for tok in result["tokens"] if tok["text"] == word), None)
+                if not token:
+                    candidates = tap_words(self.root, [segment["source"]])[0]
+                    token = next((tok for tok in candidates if tok["text"] == word), None)
             if not token:
                 raise ValidationError("没有找到对应的日文词语。")
             snapshot.update(token=token, credit={k: v for k, v in result.items() if k != "tokens"})
         key = (document_id, revision_id, index, word)
         with self.db(True) as db:
-            known = word and db.execute(
-                "SELECT 1 FROM mastery WHERE kind='word' AND name=? AND reading=? AND state='known'",
-                (token["lemma"], token.get("reading", "")),
-            ).fetchone()
-            db.execute("""INSERT INTO cards(id,document_id,revision_id,position,word,snapshot,note,updated_at,mastered)
-                          VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id,revision_id,position,word) DO NOTHING""",
-                       (secrets.token_hex(32), *key, json.dumps(snapshot, ensure_ascii=False), note, utc_now(),
-                        int(bool(known))))
+            if capture_id:
+                # Both devices can open the same lemma concurrently. Deduplicate under BEGIN IMMEDIATE.
+                old = db.execute("""SELECT * FROM cards WHERE word!=''
+                    AND json_extract(snapshot,'$.token.lemma')=? AND json_extract(snapshot,'$.token.reading')=?
+                    ORDER BY updated_at DESC LIMIT 1""", (token["lemma"], token.get("reading",""))).fetchone()
+                if old:
+                    return _card(old)
+                if db.execute("SELECT 1 FROM cards WHERE id=?", (capture_id,)).fetchone():
+                    raise ConflictError("收词请求已使用。")
+            db.execute("""INSERT INTO cards(id,document_id,revision_id,position,word,snapshot,note,updated_at)
+                          VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(document_id,revision_id,position,word) DO NOTHING""",
+                       (capture_id or secrets.token_hex(32), *key, json.dumps(snapshot, ensure_ascii=False), note, utc_now()))
             card = _card(db.execute("""SELECT * FROM cards WHERE document_id=? AND revision_id=?
                                        AND position=? AND word=?""", key).fetchone())
             if note and note != card["note"]:
@@ -261,10 +236,6 @@ class ReadingStore:
             if remove:
                 db.execute("DELETE FROM cards WHERE id=?", (identity,))
                 return {"removed": True}
-            if mastered is not None and current["word"]:
-                token = json.loads(current["snapshot"])["token"]
-                self._mark(db, "word", token["lemma"], token.get("reading", ""),
-                           "known" if mastered else "normal", skip_card=identity)
             db.execute("""UPDATE cards SET note=coalesce(?,note),mastered=coalesce(?,mastered),
                           seq=seq+1, updated_at=? WHERE id=?""", (note, mastered, utc_now(), identity))
             return _card(db.execute("SELECT * FROM cards WHERE id=?", (identity,)).fetchone())

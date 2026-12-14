@@ -1751,3 +1751,5 @@ findings。`ENTITY_REVIEW_QUEUE` 只控制首次译名是否进入 pending revie
 [离线书架展示](../../../apps/translation-studio/docs/specs/22-offline-bookshelf.md) 将作品的阅读时间与本机缓存维护时间分开。封面使用内置矢量插画，异步合并同一修订的较新进度。
 
 [随读查词](../../../apps/translation-studio/docs/specs/23-tap-study.md) 将词典信息按原文位置随本页注音一起加载。主动查询与推荐分离，正文和译文保持原样，查过的词仅在本次阅读中临时提示。
+
+[连续阅读与自动收词](../../../apps/translation-studio/docs/specs/24-read-flow.md) 取代独立全局标记及段尾菜单。原段落的身份和译文绑定保留，短句分组只用于阅读视图，点查时按原文段落内的实际位置入本。

@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readingContext, readerWindow, readingMode, TouchTap } from "../../studio/web/reader-state.js";
+import { readerWindow, readingMode, TouchTap } from "../../studio/web/reader-state.js";
 import { hostedToken, loginTarget } from "../../studio/web/integration.js";
-test("context uses aligned ordinals and handles ends and missing translations", () => {
- const rows=[{index:59,source:"a",text:"甲"},{index:60,source:"b",text:"乙"},{index:61,source:"c",text:null}];
- assert.deepEqual(readingContext(rows,60).map(x=>[x.index,x.current,x.text]),[[59,false,"甲"],[60,true,"乙"],[61,false,null]]);
- assert.equal(readingContext(rows,59).length,2); assert.deepEqual(readingContext(rows,99),[]);
-});
 test("reader window keeps adjacent context across page boundaries",()=>{
  assert.deepEqual(readerWindow(125,1),{page:1,pages:3,start:60,end:120,offset:59,limit:62});
  assert.deepEqual(readerWindow(125,99),{page:2,pages:3,start:120,end:125,offset:119,limit:6});

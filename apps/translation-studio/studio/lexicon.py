@@ -72,6 +72,19 @@ def _vocabulary(text, tokenizer):
     return list(words.values())
 
 
+def credits() -> dict:
+    return _CREDITS.copy()
+
+
+_RELATED = {
+    "名詞": {"形状詞", "代名詞", "副詞"},
+    "形状詞": {"名詞", "副詞", "連体詞"},
+    "副詞": {"形状詞", "名詞"},
+    "連体詞": {"形状詞"},
+    "代名詞": {"名詞"},
+}
+
+
 def _translate(path: Path, words: list) -> None:
     flags = apsw.SQLITE_OPEN_READONLY | apsw.SQLITE_OPEN_NOFOLLOW | apsw.SQLITE_OPEN_URI
     with closing(apsw.Connection(path.absolute().as_uri() + "?immutable=1", flags=flags)) as db:
@@ -83,6 +96,15 @@ def _translate(path: Path, words: list) -> None:
             ).fetchone()
             if row:
                 word["meaning"] = row[0]
+            elif pos in _RELATED:
+                # Never infer a sense from spelling alone or silently adopt a different reading.
+                candidates = list(db.execute(
+                    "SELECT DISTINCT pos, meaning FROM words WHERE term=? AND kana=? LIMIT 2",
+                    (word["lemma"], word["reading"]),
+                ))
+                if len(candidates) == 1 and candidates[0][0] in _RELATED[pos]:
+                    word["meaning"] = candidates[0][1]
+                    word["gloss_kind"] = "related"
 
 
 def lookup_segment(data_dir: Path, text: str) -> dict:
@@ -101,7 +123,35 @@ def lookup_segment(data_dir: Path, text: str) -> dict:
             pass
     return {**_CREDITS, "tokens": [word for word, _, _ in words]}
 
+_FUNCTIONS = {
+    "助動詞": {
+        "だ": "表示判断或说明，相当于“是”。「で、な、なら」也可能是它的活用。接在动词后的「だ」也可能表示过去。",
+        "です": "礼貌的判断或叙述，常对应“是”。", "た": "表示过去、完成或结果状态。浊音后可变成「だ」。",
+        "ます": "使动词带有礼貌语气。", "ない": "表示否定。", "ぬ": "表示否定，常见于书面语或固定表达。",
+        "たい": "说话人想做某事。", "らしい": "表示听说、推断，或符合某种典型特征。",
+        "れる": "结合主语判断被动、可能、自发或尊敬。", "られる": "可表示被动、可能、自发或尊敬。",
+        "せる": "使役，让或使某人做。", "させる": "使役，让或使某人做。",
+        "ようだ": "像是……，根据观察作出推测或比喻。", "ん": "有时是否定「ぬ」的口语形式，需结合接续判断。",
+    },
+    "接頭辞": {"お": "接在词前表示礼貌、尊敬或美化。", "ご": "常接汉语词表示尊敬或礼貌。", "第": "表示次序，相当于“第”。"},
+    "接尾辞": {
+        "さ": "常把形容词词干变成表示程度、性质的名词。", "たち": "接在人称或人名后，表示一群人。",
+        "くん": "称呼同辈或晚辈时常用的称呼后缀。", "君": "接在人名后，可用于同辈或晚辈的称呼。",
+        "ちゃん": "亲昵的称呼后缀。", "ども": "表示复数，依上下文可含自谦或轻蔑语气。",
+        "年生": "表示在读的年级。", "やすい": "接动词连用形表示容易做、容易发生。",
+        "にくい": "接动词连用形表示难以做。", "すぎる": "表示超过合适的程度。",
+    },
+}
 _PARTICLES = {
+    "や": "列举部分例子，相当于“……和……等”。句末也可能带感叹语气。",
+    "さ": "口语里用来停顿、引起注意，或在句末加强语气。",
+    "ん": "口语中常是「の」的缩略，如「んだ」用于说明背景。",
+    "じゃ": "常是「では」的口语缩略，如「じゃない」。",
+    "し": "可列举理由或并列性质。", "ぞ": "句末加强断言或提醒的语气，较随意。",
+    "ずつ": "表示均分或逐次的相同数量。", "くらい": "表示大约的数量、程度或举例。",
+    "ば": "假设条件，表示如果……就……。", "たり": "列举有代表性的动作或状态。",
+    "すら": "连……都，举出极端例子。", "さえ": "甚至、连……都。与条件呼应时可表示只要。",
+    "とて": "即使……也，或表示理由，偏书面。", "しも": "用于加强语气，如「必ずしも～ない」表示未必。",
     "は": "提示话题，或把这一项和其他情况对比。", "が": "标出主语或焦点。接在句末也可能表示转折或留有余地。",
     "を": "标出动作的对象，也可表示经过或离开的地点。", "に": "标出到达点、对象、存在地点或时间。",
     "へ": "表示移动或行动的方向。", "で": "表示动作发生的地点、手段、原因或范围。",
@@ -148,6 +198,10 @@ def _occurrences(text: str, tokenizer) -> list:
                     reading=reading if _KANA.fullmatch(reading) else "",
                     spoken=spoken if _KANA.fullmatch(spoken) else "",
                     meaning=_PARTICLES.get(surface, "") if pos in {"助詞", "接尾辞"} else "")
+        if not word["meaning"] and pos in _FUNCTIONS:
+            word["meaning"] = _FUNCTIONS[pos].get(surface) or _FUNCTIONS[pos].get(lemma, "")
+        if word["meaning"]:
+            word["gloss_kind"] = "usage"
         words.append((word, token.normalized_form(), pos))
     return words
 
@@ -184,6 +238,8 @@ def tap_words(data_dir: Path, texts: list[str]) -> list[list[dict]]:
         for word, key in page:
             if key in unique:
                 word["meaning"] = unique[key][0]["meaning"]
+                if "gloss_kind" in unique[key][0]:
+                    word["gloss_kind"] = unique[key][0]["gloss_kind"]
             if ref := evidence(refs, word["lemma"]):
                 word["exam"] = ref
     return [[word for word, _ in page] for page in pages]
@@ -245,4 +301,5 @@ def add_tap_words(data_dir: Path, source: dict, page: dict, common_kanji: frozen
             if common_kanji and any("一" <= c <= "鿿" and c not in common_kanji for c in word["lemma"]):
                 word["uncommon"] = True
     page["dictionary"] = _CREDITS
+    page["word_version"] = 2
     return page

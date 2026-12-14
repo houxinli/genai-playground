@@ -1,5 +1,4 @@
-import {createMastery} from "./mastery.js";
-import {showMastery} from "./mastery-ui.js";
+import {createWordbook} from "./wordbook.js";
 import {createNavigation} from "./navigation.js";
 import { startDevice, showOffline } from "./offline.js";
 import { transient } from "./offline-progress.js";
@@ -45,7 +44,7 @@ let disconnected = false;
 let session = 0;
 let credential;
 let storageIssue = "";
-let mastery, navigation, backButton;
+let wordbook, navigation, backButton;
 const currentCredential = () => authMode === "paperbridge" ? deviceCredential() : token;
 
 async function releaseCookieShelf() {
@@ -75,10 +74,8 @@ async function connect(settings) {
   config = settings || {};
   navigation=createNavigation(history,location,()=>window.scrollY);
   renderShell();
-  const profile=await createMastery(api,device?.books,notify);
-  if (ticket!==session) {profile.close();return;}
-  mastery=profile;
-  if (settings) mastery.sync();
+  wordbook=createWordbook(api,device?.books,notify);
+  if(settings) wordbook.sync();
   const [page,identity] = parseRoute();
   if (settings && device) {
     const reader = ["read","offline"].includes(page) && identity;
@@ -98,11 +95,11 @@ window.addEventListener("storage",event=>{
 window.addEventListener("pageshow",checkSession);
 window.addEventListener("focus",()=>{
   checkSession();
-  if (config && navigator.onLine) {device?.queue.drain();mastery?.sync();}
+  if (config && navigator.onLine) {device?.queue.drain();wordbook?.sync();}
 });
 window.addEventListener("online",async()=>{
   if (!config) return;
-  await Promise.all([device?.queue.drain(),mastery?.sync()]);
+  await Promise.all([device?.queue.drain(),wordbook?.sync()]);
   if (disconnected && !/^(read|offline)\//.test(parseRoute().join("/"))) location.reload();
 });
 let viewController;
@@ -150,8 +147,8 @@ function logout(message) {
   if (typeof message !== "string") message = "";
   viewController?.abort();
   ++session;
-  mastery?.close();
-  mastery=null;
+  wordbook?.close();
+  wordbook=null;
   navigation=null;
   if (authMode==="paperbridge" && credential?.startsWith("cookie:") && currentCredential()===credential) forgetDevice();
   storageIssue="";
@@ -275,7 +272,9 @@ async function renderRoute(restore=false) {
   const controller = new AbortController();
   viewController = controller;
   const version = ++viewVersion;
-  const [page = "overview", identity, subview, versionId, ...extra] = parseRoute();
+  const route=parseRoute();
+  if (route[0]==="mastery") {route[0]="study";navigation.clean("#/study");}
+  const [page = "overview", identity, subview, versionId, ...extra] = route;
   const view=navigation.view;
   const scroll=navigation.scroll;
   backButton.hidden=!navigation.canBack();
@@ -283,7 +282,7 @@ async function renderRoute(restore=false) {
     libraryState.filters={...view.shelf.filters};
     libraryState.offset=view.shelf.offset;
   }
-  const navKey=page==="read"?"library":page==="mastery"?"study":page;
+  const navKey=page==="read"?"library":page;
   const section = sections.find(([key]) => key === navKey);
   const isReader = (page === "read" || page === "offline") && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || /^\d{1,8}$/.test(subview)) && (!versionId || /^[0-9a-f]{64}$/.test(versionId));
@@ -298,7 +297,7 @@ async function renderRoute(restore=false) {
   }
   const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
-    mastery,undo,view,
+    wordbook,undo,view,
     checkpoint:()=>{navigation.checkpoint();backButton.hidden=false;},
     back:()=>navigation.back(),
     cleanRoute:hash=>navigation.clean(hash),
@@ -347,10 +346,7 @@ async function renderRoute(restore=false) {
       if (previous === navigationSave) navigationSave = null;
       if (!context.active()) return;
     }
-    if (page==="mastery" && !identity) {
-      document.title="学习偏好 · 翻译工作台";
-      showMastery(context);
-    } else if (disconnected && page !== "offline" && !isReader) await showOffline(context,true);
+    if (disconnected && page !== "offline" && !isReader) await showOffline(context,true);
     else if (isReader) await showReader(context, identity);
     else if(page==="study"&&/^[0-9a-f]{64}$/.test(identity||"")&&!subview)await showStudy(context,identity);
     else if (isDetail) await showDocument(context, identity, versionId);

@@ -30,11 +30,8 @@
  .study-cap {flex-wrap:wrap;}
 }
 
-.reader-focus .reader-paragraph:not(.is-peek,.show-actions):not(:focus-within):not(:has(.study-detail:not([hidden]))) .reader-actions {
-  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
-}
 .reader-focus .reader-paragraph {padding-block:.05rem;margin-block:.48rem;}
-.reader-focus .reader-reading-status::after {content:" · 轻点段落可操作";}
+.reader-focus .reader-reading-status::after {content:"双击展开";}
 .passage-search {display:grid;gap:.55rem;width:100%;border-top:1px solid var(--line);padding-top:.65rem;font-size:.88rem;}
 .passage-form {display:flex;gap:.4rem;}
 .passage-form .button {flex-shrink:0;}
@@ -42,7 +39,7 @@
 .passage-hits {display:grid;gap:.25rem;}
 .passage-hits:empty {display:none;}
 .passage-hits .passage-hit {text-align:start;justify-content:start;white-space:normal;overflow-wrap:anywhere;}
-@media(max-width:400px){.reader-focus .reader-reading-status::after {content:" · 轻点操作";}}
+@media(max-width:400px){.reader-focus .reader-reading-status::after {content:"双击展开";}}
 
 .study-focus { display:grid; gap:.7rem; margin-top:.85rem; }
 .focus-body { display:grid; gap:.7rem; }
@@ -68,27 +65,6 @@
  .study-focus select { max-width:75%; }
 }
 
-.feedback-controls { display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; margin-top:.55rem; }
-.feedback-controls .button {
-  color:var(--green-dark); font-weight:550; font-size:.84rem; padding:.38rem .68rem;
-  border-radius:.6rem; border:1px solid var(--line-strong); background:var(--surface); min-height:2.4rem;
-}
-.feedback-controls .button:hover { background:var(--green-bg); }
-.feedback-controls .button[aria-pressed="true"] { background:#fce8c8; border-color:#e1b578; color:#79451d; }
-.mastery-hint { font-size:.87rem; }
-.mastery-row { display:flex; align-items:center; justify-content:space-between; padding:1rem 0; gap:.65rem; flex-wrap:wrap; border-bottom:1px solid var(--line); }
-.mastery-row strong,.mastery-row small { display:block; overflow-wrap:anywhere; }
-.mastery-row strong { font-size:1.13rem; margin:.15rem 0; }
-.mastery-row small,.mastery-row span { color:var(--muted); }
-.mastery-row .feedback-controls { margin:0; }
-@media(max-width:730px){
-  .feedback-controls .button {min-height:2.7rem;}
-  .mastery-row .feedback-controls { margin-left:auto; }
-}
-
-.tap-reading .reader-paragraph:not(.is-peek,.show-actions):not(:has(.study-detail:not([hidden]))) .reader-actions:not(:focus-within) {
-  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
-}
 .tap-reading .reader-paragraph { padding-block:.12rem; margin-block:.6rem; }
 .tap-reading .reader-paragraph > .reader-ja.has-readings { line-height:calc(var(--leading) + .23); }
 .tap-word { cursor:pointer; border-radius:.15em; touch-action:manipulation; }
@@ -97,12 +73,6 @@
 .tap-word.word-selected { background:var(--green-bg); color:var(--green-dark); box-shadow:inset 0 -.11em var(--green); }
 @media (hover:hover) { .tap-word:hover { background:var(--green-bg); } }
 .tap-option { display:flex; align-items:center; gap:.5rem; font-size:.9rem; padding:.5rem 0; }
-.reader-ja .button.paragraph-tools {
-  display:inline-block; font:700 .87rem/1 system-ui,sans-serif; letter-spacing:.1em;
-  padding:.28rem; min-width:2.15rem; min-height:1.7rem; margin-inline-start:.25rem;
-  vertical-align:middle; color:var(--muted); background:transparent;
-}
-.reader-ja .paragraph-tools:is(:hover,[aria-expanded="true"]) { color:var(--green); background:var(--green-bg); }
 .reader-ja .tap-panel {
   display:grid; gap:.5rem; padding:.8rem 1rem; margin:.6rem 0;
   font:400 1rem/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
@@ -114,7 +84,7 @@
 .tap-head strong { font-size:1.22rem; color:var(--green-dark); }
 .tap-panel small { display:block; color:var(--muted); font-size:.9rem; }
 .tap-panel .tap-grammar { display:block; padding:.65rem; border-radius:.45rem; background:var(--green-bg); }
-.tap-grammar .feedback-controls { margin-top:.3rem; }
+
 .tap-panel .tap-actions .button { min-height:2.7rem; padding-inline:.8rem; }
 .reader-shell[data-theme="night"] .tap-panel .primary { color:var(--paper); }
 .reader-shell[data-theme="night"] .tap-panel .primary:hover { background:#bae5cb; }
@@ -127,3 +97,18 @@
   .tap-actions { gap:.38rem; }
   .tap-panel .tap-actions .button { padding-inline:.6rem; }
 }
+
+.reader-shell[data-language=ja] .reader-paragraph > .reader-ja,
+.reader-shell[data-language=zh] .reader-paragraph > .reader-zh { display:inline; }
+.reader-shell[data-language=both] .reader-paragraph > .reader-zh {
+  margin:0 0 .95rem; padding:.28em .7em; border-inline-start:2px solid var(--line-strong);
+  font-size:calc(var(--text-size) * .93); line-height:1.75;
+}
+.reader-shell .reader-paragraph > .reader-zh.inline-translation {
+  display:block; margin:.55em 0; padding:.5em .75em; border-radius:.4em;
+  background:var(--green-bg); color:var(--green-dark); line-height:1.75;
+}
+.reader-paragraph > .selected-sentence { background:var(--green-bg); }
+.capture-status { display:inline-flex; align-items:center; gap:.25rem; font-size:.84rem; color:var(--muted); }
+.tap-panel .capture-status .button { padding-inline:.38rem; }
+.reader-shell .reader-instruction { overflow-wrap:anywhere; }
