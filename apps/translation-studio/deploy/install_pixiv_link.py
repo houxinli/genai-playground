@@ -42,6 +42,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--ssh",type=Path)
     parser.add_argument("--python",type=Path)
+    parser.add_argument("--copy-existing",action="store_true",help="下次接单时在 Mac 内复制一份已有的本机配置")
     parser.add_argument("--remove",action="store_true")
     args=parser.parse_args()
     if sys.platform!="darwin":
@@ -59,6 +60,10 @@ def main():
         parser.error("请指定 --python 和 --ssh。")
     subprocess.run([str(args.python),"-I","-c","import pixivpy3"],check=True,timeout=20)
     plist=stage(Path.home(),args.python,args.ssh)
+    if args.copy_existing:
+        folder=Path.home()/"Library/Application Support/PaperbridgeTranslation/Pixiv"
+        if not (folder/"pixiv-config.json").exists():
+            save(folder/"copy-once",b"requested\n",0o600)
     if not loaded:
         subprocess.run(["launchctl","bootstrap",domain,str(plist)],check=True)
     print("已加载本机 Pixiv 接单器。")

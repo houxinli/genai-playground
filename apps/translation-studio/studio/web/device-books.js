@@ -68,8 +68,8 @@ export async function openBooks(mode, credential) {
 
   async function read(slot) {
     const packet = await request(db.transaction("books").objectStore("books").get(slot));
-    if (slot===scope || slot===captureKey) observed=packet?.iv.join(",");
-    if (!packet && (slot === scope || slot === packKey || slot === captureKey)) return [];
+    if (slot===scope || slot===captureKey || slot.startsWith(scope+"/private/")) observed=packet?.iv.join(",");
+    if (!packet && (slot === scope || slot === packKey || slot === captureKey || slot.startsWith(scope+"/private/"))) return [];
     try {
       const params = {name: "AES-GCM", iv: packet.iv, additionalData: encoder.encode(slot)};
       const bytes = await crypto.subtle.decrypt(params, key, packet.data);
@@ -254,6 +254,15 @@ export async function openBooks(mode, credential) {
       return true;
     }),
     remove: id => update(id, row => row && {row: null}),
+    privateData: (name,edit) => locked(async()=>{
+      const slot=scope+"/private/"+name;
+      const records=await read(slot);
+      if(!edit)return records;
+      const updated=edit(records);
+      const packet=await seal(slot,encoder.encode(JSON.stringify(updated)));
+      await commit(store=>store.put(packet,slot),true,slot);
+      return updated;
+    }),
     wordQueue: edit => locked(async()=>{
       const records = await read(captureKey);
       if (!edit) return records;
@@ -263,7 +272,13 @@ export async function openBooks(mode, credential) {
       return updated;
     }),
     clear: (forgetWords=true) => locked(() => commit(store => {
-      store.delete(IDBKeyRange.bound(scope, scope + "\uffff"));
+      if(forgetWords)store.delete(IDBKeyRange.bound(scope,scope+"\uffff"));
+      else {
+        store.delete(scope);
+        store.delete(packKey);
+        store.delete(IDBKeyRange.bound(scope+"/0",scope+"/g"));
+        store.delete(scope+"/private/lessons");
+      }
       store.delete("mastery/"+scope);
       if (forgetWords) store.delete(captureKey);
     })),

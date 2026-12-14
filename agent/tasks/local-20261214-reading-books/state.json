@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261214-reading-books",
+  "title": "整书阅读与短语精读",
+  "status": "blocked",
+  "branch": "feat/studio-reading-books",
+  "objective": "跨端同步、离线续读、章节导航和按需精读",
+  "github": {
+    "issue": null,
+    "pull_request": 212
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261214-reading-books",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/26-reading-books.md",
+      "purpose": "书架、章节、进度与选区学习",
+      "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/specs/27-mac-close-reading.md",
+      "purpose": "个人精读、同步授权与调用边界",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [
+    {
+      "id": "local-pixiv",
+      "summary": "Mac 仍然无法读取原项目配置，首次同步排队中。",
+      "attempts": [
+        "本机授权复制、Finder、Mac 接单器"
+      ],
+      "needs": [
+        "系统允许访问原配置后自动复制并重试"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "api-organization",
+      "summary": "项目模型访问已验证，赠送额度归属仍未核实。",
+      "attempts": [
+        "确认项目可访问所选模型，无法从该项目密钥读取赠额明细",
+        "已撤下在正式站地区不可用的密钥，个人 Mac 生成讲解并同步回书架"
+      ],
+      "needs": [
+        "账号本人在 API Platform Credits 核对与项目关联的组织"
+      ],
+      "status": "active"
+    }
+  ],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "可离线的整书阅读",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "分书排序、目录与跨章搜索",
+        "断网重开、冲突处理、标注与词句精读"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "上线验证与外部连接",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "核验目录、匿名隔离、选区精读、Pixiv 本机配置状态"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "本机配置可读后核实 Pixiv 同步结果。由账号所有者核实 API 项目所属组织的赠送额度。",
+    "acceptance": [
+      "核验目录、匿名隔离、选区精读、Pixiv 本机配置状态"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "summary": "311 Python, 92 frontend tests",
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "summary": "554 passed",
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
+      },
+      {
+        "command": "Local Chromium and independent reader process",
+        "summary": "Synthetic explanation returned and cached. Offline search, highlights, bookmark and desktop resume passed.",
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
+      },
+      {
+        "command": "Production smoke checks",
+        "summary": "All 43 assets verified. API authentication enforced. Mac heartbeat and official model permission verified. Server key absent.",
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "summary": "Task state validated",
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-reading-mac",
+    "timestamp": "2026-12-14T17:22:40.180562+00:00",
+    "agent": "codex",
+    "observed_head": "76b64122c161a412fbd32c0f2689e382cd19012a",
+    "summary": "Mac-only reading client deployed. No billed inference run. Pixiv file unavailable and API credit source not verified."
+  },
+  "next_task": null
+}

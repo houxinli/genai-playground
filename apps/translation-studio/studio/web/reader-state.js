@@ -12,6 +12,13 @@ export function readingMode(value, translated) {
 }
 
 export class TouchTap {
+  static sentence(text,start,end) {
+    const chars=Array.from(text),stop=/[。！？!?]/u;
+    while(start>0 && !stop.test(chars[start-1]))start--;
+    while(end<chars.length && !stop.test(chars[end-1]))end++;
+    while(end<chars.length && /[」』”]/u.test(chars[end]))end++;
+    return {start,end};
+  }
   constructor() { this.cancel(); }
 
   start(event, index) {

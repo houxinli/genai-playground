@@ -1,3 +1,5 @@
+import {bookNavigation} from "./book-navigation.js";
+import {selectionTools} from "./selection-tools.js";
 import {sentencePairs,pieceReadings} from "./sentence-pairs.js";
 import {quickStudy,renderWords} from "./tap-study.js";
 import { openReader } from "./offline-reader.js";
@@ -23,6 +25,9 @@ export async function showReader(context, identity) {
  const total=initial.segments_total,index=target??initial.reading?.index??0;
  if(index<0||index>=total)throw new Error("找不到此段，请从作品库重新打开。");
  let position={index,fraction:target==null?initial.reading?.fraction||0:context.view?.anchor?.fraction||0,finished:initial.reading?.finished||false};
+ const jump=context.libraryState?.jump;
+ if(jump?.id===identity && jump.index===index){position.fraction=jump.fraction;delete context.libraryState.jump;}
+ let changedAt=Date.now();
  let doc=initial,page=Math.floor(index/60),mode=readingMode(preference(PREF,"ja"),Boolean(pin)),busy=false,opened=null;
  let rubyMode=preference(RUBY_PREF,"smart");
  if(!["off","all"].includes(rubyMode)) rubyMode="smart";
@@ -76,13 +81,17 @@ export async function showReader(context, identity) {
   at>0&&linkButton("上一篇",sequencePath+sequence[at-1]),
   h("a",{href:initial.offline?"#/offline":"#/library"},(initial.offline?"离线合集":"系列筛选")+" · "+(at+1)+" / "+sequence.length+" 篇"),
   at+1<sequence.length&&linkButton("下一篇",sequencePath+sequence[at+1]));
- const footer=h("div",{class:"reader-end"},linkButton(initial.offline?"返回离线书架":"返回作品库",initial.offline?"#/offline":"#/library","quiet-button"),finish);
+ const footer=h("div",{class:"reader-end"},linkButton("返回书架","#/offline","quiet-button"),finish);
  const previous=button("上一页",()=>loadPage(page-1)),next=button("下一页",()=>loadPage(page+1));
  const pagination=h("nav",{class:"reader-pagination","aria-label":"文章分页"},previous,pageLabel,next);
  const translated=()=>Boolean(doc.version_id)&&doc.segments.every(s=>typeof s.text==="string"&&s.text.trim());
  let stickyTop=0,alignedY=null,started=false;
  const line=()=>stickyTop+toolbar.getBoundingClientRect().height;
  const quick=quickStudy(context,initial,line,applyMode);
+ const tools=context.hub && selectionTools(context,initial,views,quick,taps);
+ const bookNav=context.hub && bookNavigation(context,initial,()=>({...position,changedAt}),
+   (i,fraction=0)=>loadPage(Math.floor(i/60),i,false,fraction),m=>tools.open(m,true));
+ if(bookNav)options.trigger.before(bookNav.trigger);
 
  function align({index,fraction}){
   const rect=views.get(index).element.getBoundingClientRect();
@@ -100,6 +109,7 @@ export async function showReader(context, identity) {
  }
  function record(immediate=false){
   if (context.view) context.view.anchor={index:position.index,fraction:position.fraction,revision};
+  changedAt=Date.now();
   options.display(position);
   finish.textContent=position.finished?"从头重读":"标记读完";
   if(!document.hidden){started=true;progress.update(position,immediate);}else started=false;
@@ -128,6 +138,7 @@ export async function showReader(context, identity) {
    view.element.classList.toggle("show-actions",active);
    for (const piece of view.parts) {
     const selected=piece===part;
+    if(piece.choose)piece.choose.hidden=!selected;
     piece.ja.setAttribute("aria-expanded",String(selected));
     piece.zh.setAttribute("aria-expanded",String(selected));
     piece.zh.hidden=mode==="ja" && !(selected && pin);
@@ -139,11 +150,12 @@ export async function showReader(context, identity) {
   opened=part;
  }
  function togglePart(part) {
+  tools?.reset();
   const anchor=mode==="zh"?part.zh:part.ja;
   preservePosition(()=>setOpen(opened===part?null:part),anchor);
  }
  function setMode(value){
-  quick.close();
+  tools?.reset();quick.close();
   preservePosition(()=>{taps.cancel();setOpen(null);mode=readingMode(value,translated());remember(PREF,mode);applyMode();loadReadings();});
  }
  function applyMode(){
@@ -159,7 +171,7 @@ export async function showReader(context, identity) {
   rubyToggle.textContent=({smart:"重点读音",all:"全部读音",off:"不注音"})[rubyMode];
   rubyToggle.title="切换重点读音、全部读音或不注音。自动假名仅供参考";
   shell.setAttribute("data-language",mode);
-  instruction.textContent=(tapEnabled && mode!=="zh"?"点词查义 · ":"")+
+  instruction.textContent=(tapEnabled && mode!=="zh"?"点词查义 · 长按选句 · ":"")+
     (pin && mode==="ja"?"双击看中文":"双击展开工具");
   readingStatus.hidden=mode==="zh"||!readingsOn;
   readingStatus.textContent=pending?"加载中…":readingsMessage==="自动读音"?"":readingsMessage;
@@ -179,6 +191,7 @@ export async function showReader(context, identity) {
     }
    }
   }
+  tools?.redraw();
  }
  async function loadReadings(){
   if((!readingsOn&&!tapEnabled)||mode==="zh")return;
@@ -204,7 +217,7 @@ export async function showReader(context, identity) {
   }
  }
  function draw(){
-  const win=readerWindow(doc.segments_total,page);page=win.page;taps.cancel();quick.close(false);opened=null;views.clear();
+  const win=readerWindow(doc.segments_total,page);page=win.page;taps.cancel();quick.close(false);tools?.reset();opened=null;views.clear();
   pages.begin(page);pending=null;pageReadings=pages.get(page)||null;readingsMessage="";
   article.replaceChildren(...doc.segments.filter(s=>s.index>=win.start&&s.index<win.end).map(s=>{
    const actions=h("div",{class:"reader-actions",hidden:true},context.studyActions?.(doc,s));
@@ -215,6 +228,12 @@ export async function showReader(context, identity) {
     const ja=part.ja=h("p",{class:"reader-ja",lang:"ja",tabindex:"0","aria-expanded":"false"},part.source);
     const zh=part.zh=h("p",{class:"reader-zh",lang:"zh-Hans",tabindex:"0","aria-expanded":"false"},part.text||"此段尚无译文");
     const segment=parts.length===1?s:{...s,text:part.text};
+    if(tools){
+      tools.bind(ja,part,segment);
+      const choose=button("选句精读",()=>tools.open({index:s.index,start:part.cp,end:part.cp+Array.from(part.source).length},true),"quiet-button");
+      part.choose=choose;
+      actions.append(choose);
+    }
     ja.addEventListener("click",event=>{if(tapEnabled)quick.click(event,segment);});
     ja.addEventListener("keydown",event=>quick.keydown(event,segment));
     for(const node of [ja,zh]) {
@@ -247,7 +266,7 @@ export async function showReader(context, identity) {
   previous.disabled=busy||page===0;next.disabled=busy||page+1>=win.pages;pagination.hidden=win.pages===1;
   applyMode();loadReadings();
  }
- async function loadPage(requested,targetIndex,restart=false){
+ async function loadPage(requested,targetIndex,restart=false,fraction=0){
   if(busy)return;
   quick.close();
   const win=readerWindow(total,requested);busy=true;previous.disabled=true;next.disabled=true;
@@ -259,7 +278,7 @@ export async function showReader(context, identity) {
     if(value.revision_id!==revision||value.version_id!==pin)throw new Error("原文或译文已更新，请重新打开文章。");
     doc=value;page=win.page;draw();
    }
-   position={index:targetIndex??win.start,fraction:0,finished:!restart&&position.finished};
+   position={index:targetIndex??win.start,fraction,finished:!restart&&position.finished};
    options.close();
    if(initial.reading)align(position);
    else shell.scrollIntoView?.({block:"start"});
@@ -269,6 +288,7 @@ export async function showReader(context, identity) {
  }
  function escape(event){
   if(event.key!=="Escape")return;
+  tools?.reset();
   if(quick.close())return;
   if(!options.panel.hidden){options.close();options.trigger.focus({preventScroll:true});return;}
   if(opened===null)return;
@@ -279,15 +299,15 @@ export async function showReader(context, identity) {
  const multiTouch=e=>{if(e.pointerType==="touch"&&!e.isPrimary)taps.cancel();};
  document.addEventListener("keydown",escape);document.addEventListener("pointerdown",multiTouch,{passive:true});
  shell.append(...[h("header",{class:"reader-heading"},
-  h("div",{class:"reader-back"},initial.offline?h("a",{href:"#/offline"},"← 离线书架"):h("a",{href:"#/library"},"← 作品库"),
+  h("div",{class:"reader-back"},h("a",{href:"#/offline"},"← 书架"),
    !initial.offline&&h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
-  heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"),context.deviceControls||
+  bookNav?.badge,heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"),context.deviceControls||
     (context.device===null&&h("a",{href:"#/offline",class:"quiet"},"此浏览器暂不能离线保存"))),
-  toolbar,!initial.offline&&provenancePanel(context,doc),
+  toolbar,bookNav?.remote,bookNav?.transfer,!initial.offline&&provenancePanel(context,doc),
   !initial.offline&&!pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
    button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),
-  article,pagination,across,footer].filter(Boolean));
+  article,pagination,bookNav?.across||across,footer,bookNav?.sheet].filter(Boolean));
  context.root.replaceChildren(shell);
  const sidebar=document.querySelector(".sidebar");
  const updateTop=()=>{

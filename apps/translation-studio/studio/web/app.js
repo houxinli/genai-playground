@@ -1,3 +1,4 @@
+import {readingHub} from "./reading-hub.js";
 import {createWordbook} from "./wordbook.js";
 import {createNavigation} from "./navigation.js";
 import { startDevice, showOffline } from "./offline.js";
@@ -44,7 +45,7 @@ let disconnected = false;
 let session = 0;
 let credential;
 let storageIssue = "";
-let wordbook, navigation, backButton;
+let hub, wordbook, navigation, backButton;
 const currentCredential = () => authMode === "paperbridge" ? deviceCredential() : token;
 
 async function releaseCookieShelf() {
@@ -70,6 +71,7 @@ async function connect(settings) {
     return;
   }
   device = opened;
+  hub=readingHub(api,device,notify);
   disconnected = !settings;
   config = settings || {};
   navigation=createNavigation(history,location,()=>window.scrollY);
@@ -95,13 +97,25 @@ window.addEventListener("storage",event=>{
 window.addEventListener("pageshow",checkSession);
 window.addEventListener("focus",()=>{
   checkSession();
-  if (config && navigator.onLine) {device?.queue.drain();wordbook?.sync();}
+  if (config && navigator.onLine) {hub?.sync();wordbook?.sync();}
 });
 window.addEventListener("online",async()=>{
   if (!config) return;
-  await Promise.all([device?.queue.drain(),wordbook?.sync()]);
-  if (disconnected && !/^(read|offline)\//.test(parseRoute().join("/"))) location.reload();
+  await Promise.all([hub?.sync(),wordbook?.sync()]);
+  if(disconnected && navigator.onLine && hub && !hub.offline) {
+    if(/^(read|offline)\//.test(parseRoute().join("/"))) {
+      disconnected=false;
+      const label=document.querySelector(".connected");
+      if(label)label.textContent="会话已连接";
+    } else location.reload();
+  }
 });
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && config && navigator.onLine)hub?.sync();
+});
+window.setInterval(()=>{
+  if(config && !document.hidden && navigator.onLine && (hub?.waiting || ["read","offline"].includes(parseRoute()[0])))hub?.sync();
+},60000);
 let viewController;
 let flushReader;
 let lastReader = null;
@@ -128,7 +142,7 @@ if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const sections = [
   ["overview", "总览", "overview", showDashboard],
   ["library", "作品库", "library", showLibrary],
-  ["offline", "离线书架", "offline", showOffline],
+  ["offline", "书架", "offline", showOffline],
   ["study", "学习本", "study", showStudy],
   ["jobs", "任务", "jobs", showJobs],
   ["glossary", "术语", "glossary", showGlossary],
@@ -147,6 +161,7 @@ function logout(message) {
   if (typeof message !== "string") message = "";
   viewController?.abort();
   ++session;
+  hub?.close();hub=null;
   wordbook?.close();
   wordbook=null;
   navigation=null;
@@ -297,7 +312,7 @@ async function renderRoute(restore=false) {
   }
   const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
-    wordbook,undo,view,
+    wordbook,undo,view,hub,
     checkpoint:()=>{navigation.checkpoint();backButton.hidden=false;},
     back:()=>navigation.back(),
     cleanRoute:hash=>navigation.clean(hash),
@@ -362,7 +377,7 @@ async function renderRoute(restore=false) {
         return showOffline(context,true);
       }
       content.replaceChildren(pageTitle(section?.[1] || "工作台"), feedback(error.message, "error"),
-        button("重新加载", renderRoute), h("a",{href:"#/offline"}," 返回离线书架"));
+        button("重新加载", renderRoute), h("a",{href:"#/offline"}," 返回书架"));
     }
   }
 }

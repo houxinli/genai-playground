@@ -9,6 +9,10 @@
 
 独立翻译工作台已实现并完成本地验收：下载、只读迁移、版本审校、持久任务、API/Agent 翻译、TXT/EPUB 和 Google Drive 上传适配器均有模块 spec。入口见 [运行说明](../apps/translation-studio/README.md)、[模块规范](../apps/translation-studio/docs/specs/00-architecture.md) 和 [验收记录](../apps/translation-studio/docs/verification.md)。旧数据和旧功能分支保留；未部署 paperbridge，实际外部账号与容器运行尚未验收。以下原有状态段落继续描述 legacy translation 路线。
 
+## 整书阅读
+
+[阅读契约](../apps/translation-studio/docs/specs/26-reading-books.md)定义由原作品生成整书目录，以及书签、划线、离线回传和按选区精读。作品 ID 和译文溯源沿用原文件，私有记录使用工作台现有 SQLite 数据目录，浏览器保存加密目录与待发标注。OpenAI 项目凭据与原翻译接口隔离，仅显式点按时请求精读。
+
 ## Start Here
 
 建议按下面顺序建立上下文：

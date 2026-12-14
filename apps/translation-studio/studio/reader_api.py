@@ -21,6 +21,7 @@ class FindPassage(Input):
 
 
 class Position(Input):
+    read_at: int | None = Field(default=None, ge=1, lt=2**53)
     writer: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     order: int = Field(default=0, ge=0, lt=2**53)
     revision_id: ObjectID
@@ -58,6 +59,9 @@ Search = Annotated[str, Query(max_length=500)]
 
 
 def register_reader(router: APIRouter, catalog, store):
+    from .books import register_books
+    register_books(router, catalog, store)
+
     @router.get("/pixiv/status")
     def pixiv_status():
         from .pixiv_bridge import status
