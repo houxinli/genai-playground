@@ -25,6 +25,11 @@
       "path": "apps/translation-studio/docs/specs/26-reading-books.md",
       "purpose": "书架、章节、进度与选区学习",
       "required": true
+    },
+    {
+      "path": "apps/translation-studio/docs/specs/27-mac-close-reading.md",
+      "purpose": "个人精读、同步授权与调用边界",
+      "required": true
     }
   ],
   "decisions": [],
@@ -43,12 +48,13 @@
     },
     {
       "id": "api-organization",
-      "summary": "未授权部署独立 OpenAI 项目密钥。",
+      "summary": "项目模型访问已验证，赠送额度归属仍未核实。",
       "attempts": [
-        "已确认官方模型访问和服务端独立密钥挂载，模型生成使用模拟数据验证"
+        "确认项目可访问所选模型，无法从该项目密钥读取赠额明细",
+        "已撤下在正式站地区不可用的密钥，个人 Mac 生成讲解并同步回书架"
       ],
       "needs": [
-        "由所有者确认绑定赠送额度的项目和服务器密钥使用范围"
+        "账号本人在 API Platform Credits 核对与项目关联的组织"
       ],
       "status": "active"
     }
@@ -78,7 +84,7 @@
   ],
   "next_action": {
     "step_id": "S2",
-    "instruction": "本机配置可读后核实 Pixiv 结果。只有拿到确认才部署专用凭据并核对在线精读。",
+    "instruction": "本机配置可读后核实 Pixiv 同步结果。由账号所有者核实 API 项目所属组织的赠送额度。",
     "acceptance": [
       "核验目录、匿名隔离、选区精读、Pixiv 本机配置状态"
     ]
@@ -91,43 +97,43 @@
     "last_results": [
       {
         "command": "make studio-test",
+        "summary": "311 Python, 92 frontend tests",
         "status": "passed",
-        "summary": "307 Python and 92 Node tests passed",
-        "timestamp": "2026-12-14T16:49:25.854807+00:00"
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
       },
       {
         "command": "conda run -n llm python -m pytest tasks/translation/src -q",
-        "status": "passed",
         "summary": "554 passed",
-        "timestamp": "2026-12-14T16:49:25.854807+00:00"
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
       },
       {
-        "command": "Mobile and desktop Chromium contexts",
+        "command": "Local Chromium and independent reader process",
+        "summary": "Synthetic explanation returned and cached. Offline search, highlights, bookmark and desktop resume passed.",
         "status": "passed",
-        "summary": "Local test book, whole-book download, search, long press, highlights, offline restart and cross-device resume. Simulated model output.",
-        "timestamp": "2026-12-14T16:49:25.854807+00:00"
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
+      },
+      {
+        "command": "Production smoke checks",
+        "summary": "All 43 assets verified. API authentication enforced. Mac heartbeat and official model permission verified. Server key absent.",
+        "status": "passed",
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
       },
       {
         "command": "make agent-validate",
+        "summary": "Task state validated",
         "status": "passed",
-        "summary": "Task validation passed",
-        "timestamp": "2026-12-14T16:49:25.854807+00:00"
-      },
-      {
-        "command": "Production shelf, marks, access control and compound reading verification",
-        "status": "passed",
-        "summary": "Paperbridge d426160, source b02bba8. Verified 43 asset hashes and anonymous 401s, 586 distinct chapters including 555 translations grouped into 43 books, correct reading and matching source offsets. Credential-dependent calls still pending.",
-        "timestamp": "2026-12-14T16:49:25.854807+00:00"
+        "timestamp": "2026-12-14T17:22:40.180562+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-reading-books-release",
-    "timestamp": "2026-12-14T16:49:25.854807+00:00",
+    "checkpoint_id": "cp-reading-mac",
+    "timestamp": "2026-12-14T17:22:40.180562+00:00",
     "agent": "codex",
-    "observed_head": "b02bba864d0d2380e2f8eca58bfc0e39a2de80bd",
-    "summary": "Paperbridge d426160, source b02bba8. Verified 43 asset hashes and anonymous 401s, 586 distinct chapters including 555 translations grouped into 43 books, correct reading and matching source offsets. Credential-dependent calls still pending."
+    "observed_head": "76b64122c161a412fbd32c0f2689e382cd19012a",
+    "summary": "Mac-only reading client deployed. No billed inference run. Pixiv file unavailable and API credit source not verified."
   },
   "next_task": null
 }
