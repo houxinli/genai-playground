@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261213-pixiv-link",
+  "title": "Pixiv 账号联动",
+  "status": "active",
+  "branch": "feat/studio-pixiv-link",
+  "objective": "从原有本机连接读取授权的小说收藏和关注列表，追加私有书库并独立标记来源。",
+  "github": {
+    "issue": null,
+    "pull_request": 211
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261213-pixiv-link",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "replacement of original data"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/25-pixiv-link.md",
+      "purpose": "Pixiv 账户同步与书架筛选",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "Pixiv 联动与导入",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "分页读取、去重、隔离与取消",
+        "标签过滤和独立队列测试"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "部署、授权及同步核验",
+      "status": "in_progress",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "线上资源完整，受限作品仅经授权访问，核验账号同步和入库数量"
+      ]
+    }
+  ],
+  "next_action": {
+    "step_id": "S2",
+    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "acceptance": [
+      "线上资源完整，受限作品仅经授权访问，核验账号同步和入库数量"
+    ]
+  },
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "298 Python and 88 Node tests passed",
+        "timestamp": "2026-12-14T07:58:24.180551+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-14T07:58:24.180551+00:00"
+      },
+      {
+        "command": "Simulated Pixiv connection",
+        "status": "passed",
+        "summary": "Private and public pagination, read-only sync, duplicate prevention, cancellation, authorization and UI tests.",
+        "timestamp": "2026-12-14T07:58:24.180551+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-pixiv-link-tests",
+    "timestamp": "2026-12-14T07:58:24.180551+00:00",
+    "agent": "codex",
+    "observed_head": "355b5e5caa0e6129023e6c5cb237fadc266cc710",
+    "summary": "Implemented Pixiv account linking and tested with synthetic responses."
+  },
+  "next_task": null
+}
