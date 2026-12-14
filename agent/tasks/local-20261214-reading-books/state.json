@@ -2,12 +2,12 @@
   "schema_version": 1,
   "task_id": "local-20261214-reading-books",
   "title": "整书阅读与短语精读",
-  "status": "active",
+  "status": "blocked",
   "branch": "feat/studio-reading-books",
   "objective": "跨端同步、离线续读、章节导航和按需精读",
   "github": {
     "issue": null,
-    "pull_request": null
+    "pull_request": 212
   },
   "scope": {
     "in": [
@@ -29,7 +29,30 @@
   ],
   "decisions": [],
   "open_questions": [],
-  "blockers": [],
+  "blockers": [
+    {
+      "id": "local-pixiv",
+      "summary": "Mac 仍然无法读取原项目配置，首次同步排队中。",
+      "attempts": [
+        "本机授权复制、Finder、Mac 接单器"
+      ],
+      "needs": [
+        "系统允许访问原配置后自动复制并重试"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "api-organization",
+      "summary": "未授权部署独立 OpenAI 项目密钥。",
+      "attempts": [
+        "已确认官方模型访问和服务端独立密钥挂载，模型生成使用模拟数据验证"
+      ],
+      "needs": [
+        "由所有者确认绑定赠送额度的项目和服务器密钥使用范围"
+      ],
+      "status": "active"
+    }
+  ],
   "plan": [
     {
       "id": "S1",
@@ -55,7 +78,7 @@
   ],
   "next_action": {
     "step_id": "S2",
-    "instruction": "核对 HTTPS 静态清单、响应授权及作品库",
+    "instruction": "本机配置可读后核实 Pixiv 结果。只有拿到确认才部署专用凭据并核对在线精读。",
     "acceptance": [
       "核验目录、匿名隔离、选区精读、Pixiv 本机配置状态"
     ]
@@ -70,29 +93,41 @@
         "command": "make studio-test",
         "status": "passed",
         "summary": "307 Python and 92 Node tests passed",
-        "timestamp": "2026-12-14T16:45:00.440174+00:00"
+        "timestamp": "2026-12-14T16:49:25.854807+00:00"
       },
       {
         "command": "conda run -n llm python -m pytest tasks/translation/src -q",
         "status": "passed",
         "summary": "554 passed",
-        "timestamp": "2026-12-14T16:45:00.440174+00:00"
+        "timestamp": "2026-12-14T16:49:25.854807+00:00"
       },
       {
-        "command": "Two WebKit-sized mobile and desktop Chromium contexts",
+        "command": "Mobile and desktop Chromium contexts",
         "status": "passed",
         "summary": "Local test book, whole-book download, search, long press, highlights, offline restart and cross-device resume. Simulated model output.",
-        "timestamp": "2026-12-14T16:45:00.440174+00:00"
+        "timestamp": "2026-12-14T16:49:25.854807+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-14T16:49:25.854807+00:00"
+      },
+      {
+        "command": "Production shelf, marks, access control and compound reading verification",
+        "status": "passed",
+        "summary": "Paperbridge d426160, source b02bba8. Verified 43 asset hashes and anonymous 401s, 586 distinct chapters including 555 translations grouped into 43 books, correct reading and matching source offsets. Credential-dependent calls still pending.",
+        "timestamp": "2026-12-14T16:49:25.854807+00:00"
       }
     ]
   },
   "known_unrelated_changes": [],
   "last_checkpoint": {
-    "checkpoint_id": "cp-reading-books-tests",
-    "timestamp": "2026-12-14T16:45:00.440174+00:00",
+    "checkpoint_id": "cp-reading-books-release",
+    "timestamp": "2026-12-14T16:49:25.854807+00:00",
     "agent": "codex",
-    "observed_head": "53f676b353f73ebf1b749612796d52fd1448ee5e",
-    "summary": "Whole-book navigation, marks, sync, compound lookup and explicit explanations pass local tests."
+    "observed_head": "b02bba864d0d2380e2f8eca58bfc0e39a2de80bd",
+    "summary": "Paperbridge d426160, source b02bba8. Verified 43 asset hashes and anonymous 401s, 586 distinct chapters including 555 translations grouped into 43 books, correct reading and matching source offsets. Credential-dependent calls still pending."
   },
   "next_task": null
 }
