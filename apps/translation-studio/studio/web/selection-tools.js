@@ -96,7 +96,7 @@ export function selectionTools(context,doc,views,quick,taps) {
         edit("右缩",start,end-1),edit("右扩",start,end+1));
     const explain=button("AI 精读",async()=>{
       explain.disabled=true;
-      lesson.textContent="正在按上下文核对读音和语法…";
+      lesson.textContent="Mac 正在核对读音和语法…";
       try {
         const result=await hub.explain(doc,span);
         if(active!==span)return;
@@ -112,7 +112,7 @@ export function selectionTools(context,doc,views,quick,taps) {
       button("收起",close,"quiet-button")),preview,extend,
       h("div",{class:"range-tools"},button(line?"取消划线":"划线",()=>context.perform(()=>add("line")),"secondary"),
         button("书签",()=>context.perform(()=>add("bookmark")),"secondary"),explain),
-      h("small",{},"仅点精读时向 OpenAI 发送选区及同段前后各最多 120 字，可能消耗 API 额度。"),lesson);
+      h("small",{},"首次精读需要 Mac 在线。仅点精读时将选区及同段前后各最多 120 字交给 OpenAI，可能消耗 API 额度。"),lesson);
     part.zh.after(panel);
     if(focus)panel.scrollIntoView({block:"nearest"});
   }

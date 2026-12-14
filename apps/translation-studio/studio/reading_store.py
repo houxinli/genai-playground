@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS reading_history(
 );
 CREATE TABLE IF NOT EXISTS reading_explanations(id TEXT PRIMARY KEY, body TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS reading_requests(at TEXT);
+CREATE TABLE IF NOT EXISTS study_device(id INTEGER PRIMARY KEY, seen REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS study_selections(
+    ticket TEXT PRIMARY KEY, cache_id TEXT NOT NULL, document_id TEXT NOT NULL, span TEXT NOT NULL,
+    created REAL NOT NULL, state TEXT NOT NULL, error TEXT
+);
 CREATE TABLE IF NOT EXISTS reading(
     document_id TEXT PRIMARY KEY, revision_id TEXT, position INTEGER, fraction REAL DEFAULT 0,
     finished INTEGER DEFAULT 0, favorite INTEGER DEFAULT 0, updated_at TEXT, seq INTEGER DEFAULT 0, writer TEXT, ordinal INTEGER DEFAULT 0
