@@ -1,3 +1,4 @@
+import {pixivPanel,syncResult} from "./pixiv.js";
 import { allPages, parseJSON, readTextFile, saveBlob, saveJSON } from "./client.js";
 import { resumeLink, workBadge, workLink } from "./library.js";
 import { macStatus, openTranslation } from "./translation-picker.js";
@@ -7,6 +8,8 @@ import { badge, button, empty, feedback, field, h, input, linkButton, loading, p
 const shortId = (value) => value?.slice(0, 10) || "—";
 const jobLink = (job, label) => h("a", { href: "#/jobs/" + job.id, class: "work-link" }, label);
 function jobState(job) {
+  if (job.kind==="pixiv_sync" && job.result && (job.result.skipped ||
+      job.payload.picks && (!job.result.tsunade || !job.result.tawawa))) return badge("部分完成","stale");
   if (job.kind === "import" && job.result?.error_count > 0) return badge("导入有错误", "stale");
   const label = job.cancel_requested && job.status === "running" ? "取消中" : statusLabel(job.status);
   return badge(label, job.status);
@@ -49,9 +52,10 @@ export async function showDashboard(context) {
       panel("最近任务", jobs, linkButton("查看队列", "#/jobs", "quiet-button"))));
 }
 
-function jobResult(job) {
+function jobResult(job,context) {
   if (!job.result) return null;
   const result = job.result;
+  if (job.kind==="pixiv_sync") return syncResult(context,job);
   if (job.kind === "translate") {
     return h("div", { class: "stack" },
       h("div", { class: "actions" },
@@ -214,7 +218,8 @@ export async function showJobs(context, identity) {
         !["failed","cancelled"].includes(job.status) && job.progress && h("p", {}, job.progress),
         h("p", { class: "quiet" }, "最后更新 " + formatDate(job.updated_at)),
         job.error && feedback(job.error, "error"),
-        jobResult(job)), controls),
+        job.kind==="pixiv_sync" && job.status==="queued" && (job.progress ? linkButton("本机连接说明","#/imports") : feedback("正在等待 Mac 接单。可关闭网页。")),
+        jobResult(job,context)), controls),
       panel("执行日志", events.items.length
         ? h("div", {}, h("ol", { class: "event-list" }, events.items.map((item) =>
           h("li", {}, h("time", { datetime: item.created_at }, formatDate(item.created_at)),
@@ -352,7 +357,8 @@ export async function showImports(context, reportId) {
       pageTitle("迁移报告", report.relative_path || "整个导入目录", [], ["返回导入", "#/imports"]), reportView(report));
     return;
   }
-  const [roots, history] = await Promise.all([context.api("import-roots"), allPages(context.api, "imports")]);
+  const [roots, history, pixiv] = await Promise.all([context.api("import-roots"), allPages(context.api, "imports"),
+    context.api("pixiv/status").catch(()=>null)]);
   if (!context.active()) return;
   const previewRegion = h("div", { class: "stack preview-region", "aria-live": "polite" });
   let previewSequence = 0;
@@ -412,6 +418,7 @@ export async function showImports(context, reportId) {
   if (history.length) drawHistory(0);
   context.root.replaceChildren(
     pageTitle("导入", "添加原文，或从配置好的旧工作区迁移原文和可验证版本。"),
+    pixivPanel(context,pixiv),
     h("div", { class: "form-columns" },
       h("div", { class: "stack" },
         panel("从旧目录迁移", migration, null, "先预检读取范围，再确认加入导入队列。"),
@@ -596,7 +603,7 @@ export async function showPackages(context) {
 
 const connections = [
   ["llm_configured", "API 模型", ["STUDIO_LLM_MODEL", "STUDIO_LLM_BASE_URL", "STUDIO_LLM_API_KEY"]],
-  ["pixiv_configured", "Pixiv", ["STUDIO_PIXIV_REFRESH_TOKEN"]],
+  ["pixiv_configured", "Pixiv 服务端单作者下载", ["STUDIO_PIXIV_REFRESH_TOKEN"]],
   ["fanbox_configured", "Fanbox", ["STUDIO_FANBOX_SESSION_ID"]],
   ["drive_configured", "Google Drive", ["STUDIO_DRIVE_FOLDER_ID", "STUDIO_GOOGLE_ACCESS_TOKEN", "STUDIO_GOOGLE_CLIENT_ID",
     "STUDIO_GOOGLE_CLIENT_SECRET", "STUDIO_GOOGLE_REFRESH_TOKEN"]],

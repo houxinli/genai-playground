@@ -5,7 +5,11 @@ export const documentStates = {
 };
 
 export const providers = { local: "本地", pixiv: "Pixiv", fanbox: "Fanbox" };
+export const pixivFilters = {
+  following:"Pixiv 关注", bookmarks:"Pixiv 收藏", picks:"R-18 专题", r18:"同步的 R-18",
+};
 export const jobKinds = {
+  pixiv_sync:"Pixiv 同步",
   translate: "API 翻译",
   download: "拉取作品",
   package: "打包",

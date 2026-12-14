@@ -279,3 +279,8 @@
   .pack-choices,.pack-status { padding:.75rem; }
   .pack-choices .button { padding-inline:.6rem; }
 }
+
+.pixiv-link .checkbox-label { white-space:normal; line-height:1.55; align-items:flex-start; }
+.pixiv-link summary { cursor:pointer; padding:.35rem 0; color:var(--green); }
+.pixiv-link code { display:block; margin:.5rem 0; padding:.7rem; overflow-wrap:anywhere; background:var(--green-bg); border-radius:.45rem; }
+.pixiv-authors { max-height:18rem; overflow:auto; }

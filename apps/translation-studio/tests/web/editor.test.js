@@ -943,3 +943,26 @@ test("tap a non-recommended word, read and save, then continue at the same line"
   assert.deepEqual(payload,{revision_id:revision1,version_id:version1,index:32,word:"断った",word_offset:2});
   assert.equal(quick.anchor,undefined);
 });
+
+test("Pixiv account import separates private-library scope and opted-in adult picks",async t=>{
+  const requests=[];
+  const {context}=setup(t,async(path,opts)=>{
+    if(path==="pixiv/status")return {online:true,authors:[{name:"作者",id:"8"}]};
+    if(path==="jobs"){requests.push(opts.body);return {id:version1};}
+    return {items:[],total:0};
+  });
+  context.libraryState={filters:{},offset:20};
+  let destination;
+  context.navigate=route=>{destination=route;};
+  await showImports(context);
+  const scope=context.root.find(node=>node.tag==="label" && node.textContent.includes("另选日文"));
+  assert.ok(!scope.querySelector("input").checked);
+  scope.querySelector("input").checked=true;
+  locateButton(context.root,"同步到作品库").click();
+  await setImmediate();
+  assert.deepEqual(requests,[{kind:"pixiv_sync",payload:{library:true,picks:true}}]);
+  assert.equal(destination,"jobs/"+version1);
+  context.root.find(node=>node.tag==="a"&&node.textContent==="Pixiv 收藏").click();
+  assert.deepEqual(context.libraryState.filters,{pixiv:"bookmarks"});
+  assert.equal(context.libraryState.offset,0);
+});

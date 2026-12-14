@@ -1,6 +1,6 @@
 import {h,button,feedback,input,loading,select} from "./ui.js";
 import {offerPack} from "./pack-controls.js";
-import {providers} from "./state.js";
+import {providers,pixivFilters} from "./state.js";
 
 const labels = {author:"作者",series:"系列",tag:"标签"};
 const options = [["","作品"],...Object.entries(labels)];
@@ -40,6 +40,7 @@ export function directories(context, filters, panel, change) {
     }
     if (filters.search) chips.push(button("搜索 · "+filters.search+" ×",()=>pick("search",""),"directory-chip"));
     if (filters.creator) chips.push(button("作者 · "+(page.creators.find(c=>c.id===filters.creator)?.name||filters.creator)+" ×",()=>pick("creator",""),"directory-chip"));
+    if (filters.pixiv) chips.push(button(pixivFilters[filters.pixiv]+" ×",()=>pick("pixiv",""),"directory-chip"));
     if (filters.provider) chips.push(button((providers[filters.provider]||filters.provider)+" ×",()=>pick("provider",""),"directory-chip"));
     if (chips.length || filters.favorite || filters.reading || filters.status) {
       chips.push(button("清空筛选",()=>pick("all",""),"quiet-button"));
