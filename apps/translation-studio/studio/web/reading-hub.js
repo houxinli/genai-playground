@@ -110,11 +110,11 @@ export function readingHub(api,device,notify) {
     async explain(doc,span) {
       const id=JSON.stringify([doc.id,doc.revision_id,span.index,span.start,span.end]);
       const cached=(await read("lessons")).find(row=>row.id===id);
-      if(cached)return {...cached.value,cached:true};
+      if(cached && (cached.value.model==="gpt-6.1-terra" || navigator.onLine===false))return {...cached.value,cached:true};
       if(navigator.onLine===false)throw Error("首次精读需要联网，可先划线，回来后从标注继续。");
       const value=await api("documents/"+doc.id+"/explain",{method:"POST",timeout:85000,
         body:{revision_id:doc.revision_id,index:span.index,start:span.start,end:span.end}});
-      if(storage&&!closed)await storage.privateData("lessons",list=>[{id,value},...list].slice(0,160)).catch(()=>{});
+      if(storage&&!closed)await storage.privateData("lessons",list=>[{id,value},...list.filter(row=>row.id!==id)].slice(0,160)).catch(()=>{});
       return value;
     },
   };

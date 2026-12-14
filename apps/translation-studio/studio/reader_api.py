@@ -90,6 +90,8 @@ def register_reader(router: APIRouter, catalog, store):
         doc = store.library.get_document(document_id)
         if (doc["revision_id"], doc["version_id"]) != (revision_id, version_id):
             raise ConflictError("原文或译文已变化，请重新打开作品。")
+        from .editions import attach_guide, study_snapshot
+        attach_guide(store.library, doc)
         snapshot = {key: doc[key] for key in ("id", "revision_id", "version_id", "title", "segment_count")}
         snapshot["creator_name"] = doc["metadata"].get("creator_name") or doc["creator_id"]
         if with_reading:
@@ -101,6 +103,7 @@ def register_reader(router: APIRouter, catalog, store):
                 title = (translated.get("values") or {}).get("metadata.title") or title
             snapshot["title_zh"] = title
         snapshot["segments"] = [{k: s[k] for k in ("index", "source", "text")} for s in doc["segments"]]
+        study_snapshot(catalog,store,doc,snapshot)
         payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
         if len(payload) > 8 * 1024 * 1024:
             return Response(status_code=413)

@@ -198,7 +198,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         document_id: str, version_id: str | None, offset: int, limit: int, qa_only: bool, version_offset: int,
         resume: bool = False,
     ) -> dict:
+        from .editions import attach_guide
         doc = library.get_document(document_id, version_id)
+        attach_guide(library, doc)
         doc.pop("text")
         translated = library.translated_metadata(library.get_version(document_id, doc["version_id"], with_provenance=False)) if doc["version_id"] else None
         doc["title_zh"] = ((translated or {}).get("values") or {}).get("metadata.title") or doc["metadata"].get("title_zh", "")
