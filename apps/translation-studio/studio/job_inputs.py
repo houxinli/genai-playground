@@ -9,6 +9,7 @@ from .storage import canonical_json, require_id
 BOUND_ROOT_PATTERN = r"^[0-9]{1,10}-[0-9a-f]{64}$"
 
 _FIELDS = {
+    "pixiv_sync": {"library", "picks"},
     "import": {"root_id", "relative_path"},
     "download": {"creator_id", "provider", "limit"},
     "translate": {"document_id", "revision_id", "executor", "base_version_id", "model", "segment_indices", "bundle_id"},
@@ -34,7 +35,9 @@ def validate_indices(indices):
 def validate_payload(kind, payload):
     checked(isinstance(kind, str) and kind in _FIELDS and isinstance(payload, dict))
     checked(not set(payload).difference(_FIELDS[kind]) and len(canonical_json(payload)) <= 1024 * 1024)
-    if kind == "download":
+    if kind == "pixiv_sync":
+        checked(set(payload) == _FIELDS[kind] and all(type(v) is bool for v in payload.values()) and any(payload.values()))
+    elif kind == "download":
         checked(payload.get("provider") in ("pixiv", "fanbox") and safe_identifier(payload.get("creator_id")))
         checked(type(payload.get("limit", 20)) is int and 1 <= payload.get("limit", 20) <= 500)
     elif kind == "translate":

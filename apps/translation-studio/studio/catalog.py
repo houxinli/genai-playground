@@ -117,7 +117,7 @@ class Catalog:
     def shelf(
         self, readings: dict, *, offset: int = 0, limit: int = 20, search: str = "", creator: str = "",
         provider: str = "", status: str = "", reading: str = "", favorite: bool = False, sort: str = "updated",
-        group: str = "", author: str = "", series: str = "", tag: str = "", manifest: bool = False,
+        group: str = "", author: str = "", series: str = "", tag: str = "", manifest: bool = False, pixiv: str = "",
     ) -> dict:
         """Count before paging. Each directory keeps the other dimensions' active filters."""
         documents, index = self._snapshot()
@@ -125,7 +125,15 @@ class Catalog:
         selected = {"author": author, "series": series, "tag": tag}
         names, groups, active = {}, {}, {}
         matches = []
+        relation = None
+        if pixiv:
+            from .pixiv_bridge import membership
+            relation = set(membership(self.library.data_dir)[pixiv])
         for doc in documents:
+            if relation is not None:
+                member = doc["creator_id"] if pixiv == "following" else doc["source_id"]
+                if doc["provider"] != "pixiv" or member not in relation:
+                    continue
             identity = doc["creator_id"]
             info = index[doc["revision_id"]]
             if identity not in names or names[identity] == identity:
