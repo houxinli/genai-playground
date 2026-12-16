@@ -876,6 +876,10 @@ test("offline book grid defaults to all local volumes, hides destructive actions
   const first=()=>context.root.find(el=>el.attributes.class==="book-link");
   assert.equal(first().attributes.href,"#/read/"+works[2].id);
   assert.match(first().textContent,/60%/);
+  const resume=context.root.find(el=>el.attributes.class==="recent-book");
+  assert.equal(resume.attributes.href,"#/read/"+works[2].id);
+  assert.match(resume.textContent,/第 7 段/);
+  assert.ok(locateButton(context.root,"同步"));
   assert.ok(!locateButton(context.root,"移除"));
   assert.equal(field("切换离线合集").value,"");
   locateButton(context.root,"未读").click();

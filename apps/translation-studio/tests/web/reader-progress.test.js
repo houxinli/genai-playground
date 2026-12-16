@@ -104,6 +104,17 @@ test("resume directly at a paragraph fraction, preserving it across reflow and r
     body:{index:77,fraction:0.6,revision_id:"src",finished:false,expected_seq:9}}]);
 });
 
+test("reviewing a study example does not change reading progress or claim recency", async t => {
+  const {context,route,writes,browser} = setup(t,{targetIndex:121});
+  context.preview=true;
+  context.back=()=>{};
+  await showReader(context,"book");
+  browser.scroll(315);
+  browser.dispatchEvent(new Event("pagehide"));
+  route.abort();
+  assert.equal(writes.length,0);
+});
+
 test("a bookmark opens the correct page with context, even when resume points elsewhere", async t => {
   const {context,browser,gets,writes,route,root} = setup(t,{targetIndex:121});
   await showReader(context,"book");

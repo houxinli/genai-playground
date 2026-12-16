@@ -2,7 +2,7 @@ import {createTransfers,remaining} from "./pack-download.js";
 import {offerPack,transferStatus} from "./pack-controls.js";
 import {openBooks} from "./device-books.js";
 import {progressQueue} from "./offline-progress.js";
-import {bookTile,shelfRows,wholeBooks} from "./book-grid.js";
+import {bookTile,shelfRows,wholeBooks,recentBooks,recentHistory} from "./book-grid.js";
 import {button,empty,feedback,h,input,linkButton,pageTitle,select} from "./ui.js";
 
 async function install() {
@@ -46,7 +46,16 @@ export async function showOffline(context,fallback=false) {
     const grid=h("div",{class:"book-grid"});
     root.replaceChildren(pageTitle("书架"),feedback(context.storageIssue || "仅在线阅读，本机存储不可用。"),grid);
     await hub.sync();
-    if(context.active())grid.replaceChildren(...shelfRows(wholeBooks(hub.index(),[])).map(b=>bookTile(b)));
+    const render=()=>{
+      if(!context.active())return;
+      const items=wholeBooks(hub.index(),[]);
+      const featured=recentBooks(items);
+      grid.replaceChildren(...shelfRows(items).map(b=>bookTile(b)));
+      root.querySelector(".recent-section")?.remove();
+      if(featured)grid.before(featured);
+    };
+    hub.observe(render,context.signal);
+    render();
     return;
   }
   const {books,queue,transfers}=device;
@@ -54,12 +63,22 @@ export async function showOffline(context,fallback=false) {
   const chunk=36;
   let packs=[],rows=[],generation=0,visible=view.visible || chunk;
   let selected=view.selected || "",filter=view.filter || "",manage=false;
-  const search=input({type:"search",value:view.search || "",placeholder:"搜书名、章节或作者","aria-label":"搜索书架"});
+  const search=input({type:"search",value:view.search || "",placeholder:"搜书名或作者","aria-label":"搜索书架"});
   const picker=select([],"",{"aria-label":"切换离线合集"});
   const sort=select([],"",{"aria-label":"书架排序"});
   const results=h("div",{class:"book-grid"});
   const more=button("显示更多作品",()=>{visible+=chunk;draw();},"secondary book-more");
   const sync=h("small",{class:"quiet",role:"status"});
+  const featured=h("div",{class:"featured-volume"});
+  const history=h("details",{class:"shelf-history"},h("summary",{},"最近阅读"));
+  const historyList=h("div",{class:"history-list"});
+  history.append(historyList);
+  const refresh=button("同步",()=>perform(async()=>{
+    if(navigator.onLine===false)return context.notify("等待联网，本机进度已保留。");
+    await hub.sync();
+    if(!hub.partial && !hub.offline)context.notify("已同步最近阅读、进度和标注。");
+    else context.notify("还有内容待同步，联网后会继续重试。");
+  }),"quiet-button",{"aria-label":"立即同步阅读进度和标注"});
   const count=h("small",{class:"book-count",role:"status"});
   const packInfo=h("div",{class:"pack-choices",hidden:true});
   const filters=[["","全部"],["reading","在读"],["unread","未读"],["finished","读完"],["saved","已下载"]];
@@ -69,7 +88,7 @@ export async function showOffline(context,fallback=false) {
     draw();
   },"quiet-button"));
   const manageButton=button("管理",()=>{manage=!manage;draw();},"secondary",{"aria-pressed":"false"});
-  const title=pageTitle("书架",null,[manageButton,linkButton("作品库","#/library","primary")]);
+  const title=pageTitle("书架",null,[manageButton,linkButton("句型本","#/study/patterns","secondary")]);
   const emptyState=h("div",{hidden:true});
   const clear=button("清空本机副本",()=>perform(async()=>{
     if (!confirm("清空本机所有合集和作品副本？保留待同步进度与标注。云端作品与学习偏好不受影响。")) return;
@@ -82,8 +101,8 @@ export async function showOffline(context,fallback=false) {
   const manageBar=h("div",{class:"pack-bar",hidden:true},
     h("small",{class:"quiet"},"合集单独保留，另可固定 20 章。退出会清空本机副本。"),clear);
   const tools=h("div",{class:"book-tools"},search,sort,picker);
-  const tabBar=h("div",{class:"book-tabs"},h("div",{role:"group","aria-label":"筛选离线作品"},tabs),count);
-  const grid=h("section",{class:"bookshelf","aria-label":"本机作品"},tools,tabBar,packInfo,manageBar,results,more,emptyState);
+  const tabBar=h("div",{class:"book-tabs"},h("div",{role:"group","aria-label":"筛选书架"},tabs),count);
+  const grid=h("section",{class:"bookshelf","aria-label":"书架作品"},tools,tabBar,packInfo,manageBar,results,more,emptyState);
 
   async function load() {
     const request=++generation;
@@ -92,7 +111,7 @@ export async function showOffline(context,fallback=false) {
     [rows,packs]=data;
     if (!packs.some(p=>p.id===selected)) selected="";
     picker.replaceChildren(h("option",{value:""},"全部合集"),
-      ...packs.map(pack=>h("option",{value:pack.id},pack.name+" · "+pack.items.length+" 本")));
+      ...packs.map(pack=>h("option",{value:pack.id},pack.name+" · "+pack.items.length+" 章")));
     picker.hidden=!packs.length;
     picker.value=selected;
     draw();
@@ -147,8 +166,18 @@ export async function showOffline(context,fallback=false) {
     const grouped=!manage&&!selected;
     const items=grouped?wholeBooks(hub.index(),rows,queue.pending,hub.offline):available.map(row=>({...row,available:1}));
     const shown=shelfRows(items,view,grouped?undefined:queue.pending);
-    sync.textContent=manage?"按章节管理本机副本":hub.offline?"本机可读 · 联网自动同步":"已连接 · 多端进度同步";
-    if (hub.waiting)sync.textContent+=" · "+hub.waiting+" 条标注待同步";
+    const clock=hub.lastSync?new Date(hub.lastSync).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"}):"";
+    sync.textContent=manage?"按章节管理本机副本":hub.syncing?"正在同步…":hub.offline?
+      "离线 · 联网自动同步":hub.partial?"部分内容待同步":"已同步 · "+clock;
+    if(hub.unsent)sync.textContent+=" · "+hub.unsent+" 条待同步";
+    refresh.disabled=hub.syncing;
+    const home=grouped && !filter && !search.value && order==="recent";
+    const recent=home&&recentBooks(items);
+    featured.hidden=!recent;
+    featured.replaceChildren(...(recent?[recent]:[]));
+    const timeline=recentHistory(grouped?items:wholeBooks(hub.index(),rows,queue.pending,hub.offline));
+    history.hidden=!timeline.length || manage;
+    historyList.replaceChildren(...timeline);
     tabs.forEach((tab,i)=>tab.setAttribute("aria-pressed",String(filters[i][0]===filter)));
     count.textContent=shown.length+(grouped?" 本":" 章");
     manageButton.textContent=manage?"完成":"管理";
@@ -185,7 +214,7 @@ export async function showOffline(context,fallback=false) {
   root.replaceChildren(title);
   if (fallback || context.disconnected) root.append(h("div",{class:"book-network"},
     "离线阅读",button("重新连接",()=>location.reload(),"quiet-button")));
-  root.append(sync,transferStatus(context,true),grid,
+  root.append(h("div",{class:"shelf-status"},sync,refresh,history),featured,transferStatus(context,true),grid,
     h("details",{class:"book-help"},h("summary",{},"离线保存说明"),
       h("p",{},"自动保留最近阅读的 8 章，还可单独固定 20 章。合集单独保留。退出登录会清空本机副本。"),
       h("p",{},"主屏幕应用与浏览器分别保存作品。请在当前设备和应用中下载。")));

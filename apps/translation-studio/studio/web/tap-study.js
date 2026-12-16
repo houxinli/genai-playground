@@ -1,3 +1,4 @@
+import {saveLanguage,pointSpan} from "./language-marks.js";
 import {h,button} from "./ui.js";
 import {autoCollect} from "./wordbook.js";
 import {points,isBasic} from "./reading-focus.js";
@@ -140,9 +141,14 @@ export function quickStudy(context,doc,line,refresh) {
       if (autoCollect(token)) collect();
       else message.append(button("加入单词本",collect,"quiet-button"));
     }
+    const examples=grammar && context.hub?.allMarks().filter(m=>m.kind==="grammar" &&
+      m.label===grammar.identity && !m.mastered && (m.document_id!==doc.id||m.index!==segment.index));
     const grammarLine=grammar && h("span",{class:"tap-grammar"},
+      examples?.length>0 && h("small",{},"又遇到了 · 学习本中有 "+examples.length+" 个例句"),
       h("strong",{lang:"ja"},grammar.identity),"　",grammar.meaning,
-      h("small",{},grammar.contrast));
+      h("small",{},grammar.contrast),
+      context.hub && button("记语法",()=>saveLanguage(context,doc,segment,pointSpan(segment.source,grammar),
+        "grammar",{onSaved:()=>close()}),"quiet-button"));
     const wordLine=grammar && ["助词","助动词"].includes(token.pos) ? null : token.meaning ? h("span",{class:"tap-meaning"},token.gloss_kind==="related"?"近词性参考 · ":token.gloss_kind==="usage"?"用法 · ":"",token.meaning) :
       !grammar && h("small",{},token.unresolved?"本页词条尚未载入，联网后可再点一次。":"未找到与这个词形和读音匹配的可靠中文义。可双击查看上下文。");
     const more=h("details",{class:"tap-more"},h("summary",{},segment.text?"译文与词典来源":"词典来源"),

@@ -33,7 +33,7 @@ export function clearHostedToken(signedOut=false,storage) {
  try{storage ??= globalThis.localStorage;storage?.removeItem(PAPERBRIDGE_TOKEN_KEY);if(signedOut)storage?.setItem(PAPERBRIDGE_SIGNED_OUT_KEY,"1");}catch{}
 }
 export function loginTarget(hash="") {
- const safe=/^#\/(?:offline|(?:read|library|offline)\/[0-9a-f]{64})$/.test(hash)?hash:"";
+ const safe=/^#\/(?:books|offline|study\/patterns|(?:read|library|offline)\/[0-9a-f]{64})$/.test(hash)?hash:"";
  return "/novels/?next="+encodeURIComponent("/translation/"+safe);
 }
 export async function loadIntegration(fetcher=globalThis.fetch) {

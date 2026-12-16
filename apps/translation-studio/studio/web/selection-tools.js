@@ -1,3 +1,4 @@
+import {captureTools,languageMark,recurring,pointSpan,labels} from "./language-marks.js";
 import {button,h} from "./ui.js";
 import {TouchTap} from "./reader-state.js";
 import {listen} from "./study.js";
@@ -40,11 +41,15 @@ export function selectionTools(context,doc,views,quick,taps) {
   function reset(){stop();close();}
   function redraw() {
     if(!context.active())return;
-    const marks=hub.allMarks().filter(m=>m.document_id===doc.id && m.revision_id===doc.revision_id);
+    const all=hub.allMarks();
+    const marks=all.filter(m=>m.document_id===doc.id && m.revision_id===doc.revision_id);
     for(const [index,view] of views) {
       const saved=marks.filter(m=>m.index===index);
       view.element.classList.toggle("chapter-flag",saved.some(m=>m.kind==="bookmark"));
-      const lines=saved.filter(m=>m.kind==="line");
+      const lines=saved.filter(m=>m.kind==="line" || (languageMark(m)&&!m.mastered));
+      for(const hit of recurring(view.source,all,doc.id,index)){
+        lines.push({...pointSpan(view.source,hit),kind:"recurring"});
+      }
       for(const p of view.parts) {
         for(const old of p.ja.querySelectorAll("mark.reader-line"))old.replaceWith(old.textContent);
         if(!lines.length)continue;
@@ -52,14 +57,14 @@ export function selectionTools(context,doc,views,quick,taps) {
         for(const node of textNodes(p.ja)) {
           const text=chars(node.data);
           const runs=[];
-          let under=false;
+          let under=null;
           for(const ch of text){
-            const hit=lines.some(m=>m.start<=at && at<m.end);
+            const hit=lines.find(m=>m.start<=at && at<m.end)?.kind;
             if(hit!==under || !runs.length)runs.push({text:"",hit});
             runs.at(-1).text+=ch;
             at++;under=hit;
           }
-          if(runs.some(r=>r.hit))node.replaceWith(...runs.map(r=>r.hit?h("mark",{class:"reader-line"},r.text):r.text));
+          if(runs.some(r=>r.hit))node.replaceWith(...runs.map(r=>r.hit?h("mark",{class:"reader-line","data-kind":r.hit},r.text):r.text));
         }
       }
     }
@@ -75,7 +80,13 @@ export function selectionTools(context,doc,views,quick,taps) {
     if(!part)return;
     const span=active={index,start,end};
     const preview=h("blockquote",{lang:"ja"},quote);
+    const memory=hub.allMarks().filter(m=>languageMark(m)&&m.document_id===doc.id &&
+      m.revision_id===doc.revision_id && m.index===index && m.start<end && start<m.end);
+    const saved=memory.map(m=>h("details",{class:"pattern-translation"},
+      h("summary",{},labels[m.kind]+" · "+m.label),h("p",{},m.explanation||m.quote),m.note&&h("p",{},m.note)));
     const lesson=h("div",{class:"phrase-result",role:"status"});
+    let result;
+    const capture=captureTools(context,doc,view.segment,span,()=>result,close);
     const line=hub.allMarks().find(m=>m.document_id===doc.id && m.revision_id===doc.revision_id &&
         m.index===index && m.start===start && m.end===end && m.kind==="line");
     async function add(kind){
@@ -98,13 +109,14 @@ export function selectionTools(context,doc,views,quick,taps) {
       explain.disabled=true;
       lesson.textContent="Mac 正在核对读音和语法…";
       try {
-        const result=await hub.explain(doc,span);
+        result=await hub.explain(doc,span);
         if(active!==span)return;
         lesson.replaceChildren(h("small",{},result.model+" · "+(result.cached?"已缓存 · ":"")+"AI 讲解，读音供核对"),
           ...[["读音",result.kana],["句意",result.sense],["拆解",result.structure],["用法",result.grammar],
               ["辨析",result.uncertainty],["例句",result.example]].filter(([,v])=>v).map(([k,v])=>
                 h("div",{},h("strong",{},k),h("span",{lang:k==="读音"?"ja":"zh-Hans"},v))),
           button("继续阅读",close,"secondary"));
+        lesson.before(capture);
       }catch(e){lesson.textContent=e.message;}
       finally{explain.disabled=false;}
     },"primary");
@@ -112,7 +124,7 @@ export function selectionTools(context,doc,views,quick,taps) {
       button("收起",close,"quiet-button")),preview,extend,
       h("div",{class:"range-tools"},button(line?"取消划线":"划线",()=>context.perform(()=>add("line")),"secondary"),
         button("书签",()=>context.perform(()=>add("bookmark")),"secondary"),explain),
-      h("small",{},"首次精读需要 Mac 在线。仅点精读时将选区及同段前后各最多 120 字交给 OpenAI，可能消耗 API 额度。"),lesson);
+      ...saved,capture,h("a",{class:"pattern-link",href:"#/study/patterns/"+doc.id},"本章学习本 ↗"),h("small",{},"首次精读需要 Mac 在线。仅点精读时将选区及同段前后各最多 120 字交给 OpenAI，可能消耗 API 额度。"),lesson);
     part.zh.after(panel);
     if(focus)panel.scrollIntoView({block:"nearest"});
   }

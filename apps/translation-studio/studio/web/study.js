@@ -1,3 +1,5 @@
+import {notebookTabs} from "./patterns.js";
+import {pointSpan,saveLanguage} from "./language-marks.js";
 import {h, input, button, feedback, select, pageTitle, loading, pager, empty, linkButton} from "./ui.js";
 import {saveJSON} from "./client.js";
 import {preference,remember} from "./reader-options.js";
@@ -81,7 +83,7 @@ export function examLink(token) {
     "N2 真题选项 · "+token.exam.paper+" 第 "+token.exam.number+" 题 ↗");
 }
 
-function languagePanel(source,data,line,offline=false) {
+function languagePanel(source,data,line,offline=false,saveHint=null) {
   const body=h("div",{class:"focus-body"});
   function draw(mode) {
     const hints=points(source,mode);
@@ -96,7 +98,7 @@ function languagePanel(source,data,line,offline=false) {
           h("small",{},hint.contrast));
         sections.push(h("section",{class:"focus-point"},
           h("small",{},hint.label+" · "+hint.meaning),h("p",{lang:"ja"},before.slice(-22),"〔　　　〕",after.slice(0,22)),
-          exercise));
+          exercise,saveHint && button("记语法",()=>saveHint(hint),"quiet-button")));
       }
     }
     if(main.length) sections.push(h("h3",{},mode==="all"?"全部词条":"本段重点 · "+main.length),
@@ -121,6 +123,11 @@ function readOnlyLine(token) {
     examLink(token)),listen(token.lemma,"听读 "+token.lemma));
 }
 
+function grammarSaver(context,doc,segment) {
+  if(!context.hub)return null;
+  return hint=>saveLanguage(context,doc,segment,pointSpan(segment.source,hint),"grammar");
+}
+
 function offlinePanel(context,doc,segment) {
   const box=h("section",{class:"study-detail",hidden:true});
   const toggle=button("精读",()=>{
@@ -131,7 +138,7 @@ function offlinePanel(context,doc,segment) {
     if(box.hidden) return;
     const data=doc.explanations?.[segment.index] || {tokens:[]};
     box.replaceChildren(h("div",{class:"study-cap"},"离线精读",listen(segment.source,"听读本段")),
-      languagePanel(segment.source,data,readOnlyLine,true));
+      languagePanel(segment.source,data,readOnlyLine,true,grammarSaver(context,doc,segment)));
   },"quiet-button study-action",{"aria-expanded":"false","aria-label":"离线精读第 "+(segment.index+1)+" 段"});
   if (context.view?.expandedStudy===segment.index) toggle.click();
   return h("div",{class:"study-actions"},toggle,box);
@@ -208,8 +215,8 @@ export function studyActions(context, doc, segment) {
       const data=await context.api(route+"/lookup?"+new URLSearchParams({revision_id:doc.revision_id,index:segment.index}));
       if(!context.active())return;
       if (data.offline) {
-        result.replaceChildren(languagePanel(segment.source,data,readOnlyLine,true));
-      } else result.replaceChildren(languagePanel(segment.source,data,tokenLine));
+        result.replaceChildren(languagePanel(segment.source,data,readOnlyLine,true,grammarSaver(context,doc,segment)));
+      } else result.replaceChildren(languagePanel(segment.source,data,tokenLine,false,grammarSaver(context,doc,segment)));
     }catch(error){
       if(!context.active())return;
       ready=false;result.replaceChildren(feedback(error.message,"error"));
@@ -246,9 +253,9 @@ export async function showStudy(context, documentId) {
       h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N2&section=grammar#practice"},"N2 语法")));
   context.root.replaceChildren(pageTitle(documentId?"本篇学习本":"学习本","点查的生词自动收在这里。自测时先还原原句，再看答案。",
       [...(documentId?[linkButton("返回阅读","#/read/"+documentId)]:[]),exportButton,mode]),
-    guidance,h("div",{class:"study-filters"},search,kind,state),count,list);
+    notebookTabs(documentId,false),guidance,h("div",{class:"study-filters"},search,kind,state),count,list);
   function card(item){
-    const link=studyLink(item), target=link ? h("a",{href:link},"回到第 "+(item.index+1)+" 段") : h("span",{},"原文已更新");
+    const link=studyLink(item)?.replace("#/read/","#/review/"), target=link ? h("a",{href:link},"回到第 "+(item.index+1)+" 段") : h("span",{},"原文已更新");
     const prompt=recall(item.source,item.token,focus());
     const answer=h("div",{class:"study-answer",hidden:quiz},
       quiz && prompt.answer && h("p",{lang:"ja"},item.source),
