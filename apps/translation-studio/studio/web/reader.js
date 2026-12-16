@@ -35,6 +35,7 @@ export async function showReader(context, identity) {
  let readingsOn=rubyMode!=="off",pageReadings=null,pending=null,readingsMessage="";
  let shortPairs=preference("translation-studio.short-pairs","on")!=="off";
  let tapEnabled=preference("translation-studio.tap-study","on")!=="off";
+ context.cueMode=preference("translation-studio.auto-points","bridge");
  const views=new Map();
  const heading=h("h1",{}),article=h("div",{class:"reader-text"}),pageLabel=h("span",{class:"quiet","aria-live":"polite"});
  const shell=h("section",{class:"reader-shell"});
@@ -55,6 +56,18 @@ export async function showReader(context, identity) {
   applyMode();loadReadings();
  }));
  options.panel.append(h("label",{class:"tap-option"},tapCheck,"点词速查 · 双击正文展开或收起段落工具"));
+ if(context.hub) {
+   const modeChoice=h("select",{"aria-label":"自动学习提示"},
+     [["bridge","N3 → N2"],["review","N3 巩固"],["all","全部匹配"],["off","关闭提示"]].map(
+       ([value,title])=>h("option",{value},title)));
+   modeChoice.value=context.cueMode;
+   modeChoice.addEventListener("change",()=>{
+     context.cueMode=modeChoice.value;
+     remember("translation-studio.auto-points",context.cueMode);
+     tools?.reset();tools?.redraw();
+   });
+   options.panel.append(h("label",{class:"tap-option"},"自动学习提示",modeChoice));
+ }
  if (pin) {
   const split=h("input",{type:"checkbox",checked:shortPairs});
   split.addEventListener("change",()=>preservePosition(()=>{
@@ -118,6 +131,8 @@ export async function showReader(context, identity) {
  const line=()=>stickyTop+toolbar.getBoundingClientRect().height;
  const quick=quickStudy(context,initial,line,applyMode);
  const tools=context.hub && selectionTools(context,initial,views,quick,taps);
+ context.openCue=tools?.explain;
+ if(tools)context.practice?.subscribe(()=>{if(context.active()&&views.size)preservePosition(applyMode);},context.signal);
  const bookNav=context.hub && bookNavigation(context,initial,()=>({...position,changedAt}),
    (i,fraction=0)=>loadPage(Math.floor(i/60),i,false,fraction),m=>tools.open(m,true));
  if(bookNav){options.trigger.before(bookNav.trigger);toolbar.append(bookNav.remote);}
@@ -211,12 +226,13 @@ export async function showReader(context, identity) {
   rubyToggle.textContent=({smart:"重点读音",all:"全部读音",off:"不注音"})[rubyMode];
   rubyToggle.title="切换重点读音、全部读音或不注音。自动假名仅供参考";
   shell.setAttribute("data-language",mode);
-  instruction.textContent=(tapEnabled && mode!=="zh"?"点词查义 · 长按记句型 · ":"")+
+  instruction.textContent=(tapEnabled && mode!=="zh"?"点下划线看讲解 · 长按标记 · ":"")+
     (pin && mode==="ja"?"双击看中文":"双击展开工具");
   readingStatus.hidden=mode==="zh"||!readingsOn;
   readingStatus.textContent=pending?"加载中…":readingsMessage==="自动读音"?"":readingsMessage;
   const readings=new Map((pageReadings?.segments||[]).map(s=>[s.index,s]));
-  const suggested=new Set();
+  const mastered=new Set((context.practice?.words()||[]).filter(w=>w.mastered)
+    .map(w=>JSON.stringify([w.token.lemma,w.token.reading])));
   for(const [index,view] of views){
    for(const part of view.parts) {
     part.ja.hidden=mode==="zh";
@@ -224,7 +240,7 @@ export async function showReader(context, identity) {
     if(quick.anchor?.parentElement===part.ja)continue;
     const row=pieceReadings(readings.get(index),part,view.source);
     if(tapEnabled && mode!=="zh") {
-      renderWords(part.ja,part.source,row,rubyMode,quick.seen,suggested,part);
+      renderWords(part.ja,part.source,row,rubyMode,quick.seen,mastered,part);
     } else {
       renderJapanese(part.ja,part.source,row?.spans,readingsOn&&mode!=="zh");
       part.ja.classList.toggle("has-readings",readingsOn&&mode!=="zh"&&Boolean(row?.spans));
@@ -269,7 +285,7 @@ export async function showReader(context, identity) {
      const note=s.study;
      view.focusPart=lessonPart(parts,note);
      view.lessonIndex=s.index;
-     if(view.focusPart)view.focusPart.note=note;
+     if(view.focusPart){view.focusPart.note=note;view.focusPart.auto=Boolean(context.hub);}
      const savePoint=kind=>saveLanguage(context,initial,s,
        {start:note.start,end:note.start+Array.from(note.term).length},kind,
        {explanation:note.reading+" · "+note.meaning+"\n"+note.analysis});
@@ -290,7 +306,7 @@ export async function showReader(context, identity) {
       part.choose=choose;
       actions.append(choose);
     }
-    ja.addEventListener("click",event=>{if(tapEnabled)quick.click(event,segment);});
+    ja.addEventListener("click",event=>{if(tapEnabled || event.target.closest?.(".study-hit"))quick.click(event,segment);});
     ja.addEventListener("keydown",event=>quick.keydown(event,segment));
     for(const node of [ja,zh]) {
       const inside=event=>event.target.closest?.(".tap-panel");
@@ -358,9 +374,12 @@ export async function showReader(context, identity) {
  shell.append(...[h("header",{class:"reader-heading"},
   h("div",{class:"reader-back"},h("a",{href:"#/books"},"← 书架"),
    !initial.offline&&!context.preview&&h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
-  bookNav?.badge,heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"+(indices.length?" · 双击点线处看精读":"")),context.deviceControls||
+  bookNav?.badge,heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"+(context.hub?" · 点下划线看讲解并收录":"")),context.deviceControls||
     (context.device===null&&h("a",{href:"#/books",class:"quiet"},"此浏览器暂不能离线保存"))),
-  toolbar,bookNav?.transfer,!initial.offline&&!context.preview&&provenancePanel(context,doc),
+  toolbar,context.hub&&context.cueMode!=="off"&&h("div",{class:"reading-key"},
+    h("span",{},"点下划线学日语"),h("span",{"data-kind":"grammar"},"语法"),
+    h("span",{"data-kind":"usage"},"用法"),h("span",{"data-kind":"syntax"},"句法")),
+  bookNav?.transfer,!initial.offline&&!context.preview&&provenancePanel(context,doc),
   !initial.offline&&!context.preview&&!pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
    button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),

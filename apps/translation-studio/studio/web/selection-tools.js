@@ -1,4 +1,7 @@
-import {captureTools,languageMark,recurring,pointSpan,labels} from "./language-marks.js";
+import {revealPoint} from "./auto-point.js";
+import {discover,masteredForms,concept} from "./discovery.js";
+import {relatedN3} from "./jlpt-links.js";
+import {captureTools,languageMark,labels} from "./language-marks.js";
 import {button,h} from "./ui.js";
 import {TouchTap} from "./reader-state.js";
 import {listen} from "./study.js";
@@ -42,14 +45,15 @@ export function selectionTools(context,doc,views,quick,taps) {
   function redraw() {
     if(!context.active())return;
     const all=hub.allMarks();
+    const known=masteredForms(all);
     const marks=all.filter(m=>m.document_id===doc.id && m.revision_id===doc.revision_id);
     for(const [index,view] of views) {
       const saved=marks.filter(m=>m.index===index);
       view.element.classList.toggle("chapter-flag",saved.some(m=>m.kind==="bookmark"));
-      const lines=saved.filter(m=>m.kind==="line" || (languageMark(m)&&!m.mastered));
-      for(const hit of recurring(view.source,all,doc.id,index)){
-        lines.push({...pointSpan(view.source,hit),kind:"recurring"});
-      }
+      const cues=discover(view.segment,known,context.cueMode||"bridge",
+        label=>relatedN3({label},context.practice?.topics)?.weak);
+      const lines=[...cues.map(cue=>({...cue,cue})),...saved.filter(m=>m.kind==="line" ||
+          (languageMark(m)&&!known.has(concept(m)) && !m.automatic))];
       for(const p of view.parts) {
         for(const old of p.ja.querySelectorAll("mark.reader-line"))old.replaceWith(old.textContent);
         if(!lines.length)continue;
@@ -59,15 +63,39 @@ export function selectionTools(context,doc,views,quick,taps) {
           const runs=[];
           let under=null;
           for(const ch of text){
-            const hit=lines.find(m=>m.start<=at && at<m.end)?.kind;
+            const hit=lines.find(m=>m.start<=at && at<m.end);
             if(hit!==under || !runs.length)runs.push({text:"",hit});
             runs.at(-1).text+=ch;
             at++;under=hit;
           }
-          if(runs.some(r=>r.hit))node.replaceWith(...runs.map(r=>r.hit?h("mark",{class:"reader-line","data-kind":r.hit},r.text):r.text));
+          if(runs.some(r=>r.hit))node.replaceWith(...runs.map(r=>{
+            if(!r.hit)return r.text;
+            const cue=r.hit.cue;
+            const mark=h("mark",{class:"reader-line"+(cue?" study-hit":""),"data-kind":r.hit.kind},r.text);
+            if(cue){
+              mark.hint={cue,part:p,index};
+              if(!node.parentElement.closest(".tap-word")){
+                mark.setAttribute("tabindex","0");
+                mark.setAttribute("role","button");
+              }
+              mark.title=labels[cue.kind]+" · "+cue.label;
+            }
+            return mark;
+          }));
         }
       }
     }
+  }
+  function explain({cue,part,index},word){
+    if(!context.active() || !part.ja.isConnected)return;
+    const view=views.get(index);
+    if(!view)return;
+    if(active===cue){close();return;}
+    reset();
+    quick.close(false);
+    active=cue;
+    revealPoint(context,doc,view,part,cue,panel,close,word && word.isConnected?
+      ()=>{close();quick.open(word,view.segment);}:null);
   }
   function open({index,start,end},focus=false) {
     const view=views.get(index);
@@ -168,5 +196,5 @@ export function selectionTools(context,doc,views,quick,taps) {
   }
   signal.addEventListener("abort",reset,{once:true});
   hub.observe(redraw,signal);
-  return {open,bind,reset,redraw};
+  return {open,bind,reset,redraw,explain};
 }

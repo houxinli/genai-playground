@@ -97,6 +97,8 @@ class Mark(Selection):
     document_id: ObjectID
     kind: Literal["bookmark","line","grammar","usage","syntax"]
     label: str = Field(default="", max_length=120)
+    concept: str = Field(default="", max_length=120)
+    automatic: bool = False
     explanation: str = Field(default="", max_length=3000)
     note: str = Field(default="", max_length=1600)
     mastered: bool = False
@@ -122,14 +124,14 @@ def update_mark(store, value):
     language = value.kind in STUDY_KINDS
     if language and not value.changed_ms:
         raise ValidationError("学习标注需要记录修改时间。")
-    fields = value.model_dump(exclude={"deleted"}) if language else value.model_dump(include=set(_BOUND))
+    fields = value.model_dump(exclude={"deleted","automatic"}) if language else value.model_dump(include=set(_BOUND))
     with store.db(True) as db:
         existing = db.execute("SELECT body,deleted FROM book_marks WHERE id=?", (value.id,)).fetchone()
         previous = json.loads(existing["body"]) if existing else None
         if previous:
             if any(previous[k] != fields[k] for k in _BOUND):
                 raise ConflictError("标注标识已被使用。")
-            if (language and previous["changed_ms"] >= value.changed_ms or
+            if (language and (previous["changed_ms"] >= value.changed_ms or (value.automatic and not existing["deleted"])) or
                     not language and (existing["deleted"] or not value.deleted)):
                 return {"deleted":bool(existing["deleted"]), "item":previous}
         body = {**(previous or {}), **fields, "updated_at":utc_now()}
@@ -156,6 +158,9 @@ def update_mark(store, value):
 
 
 def register_books(router, catalog, store):
+    from .practice import register_practice, annotate
+    register_practice(router,store)
+
     @router.get("/books")
     def books():
         return {"items":directory(catalog,store)}
@@ -172,6 +177,8 @@ def register_books(router, catalog, store):
             legacy = list(db.execute("""SELECT id,document_id,revision_id,position,seq,updated_at,
                                     substr(json_extract(snapshot,'$.source'),1,90) AS quote
                                     FROM cards WHERE word=''"""))
+        for item in items:
+            annotate(store,item)
         return {"items":items, "history":history,"legacy":legacy}
 
     @router.post("/reading-marks")

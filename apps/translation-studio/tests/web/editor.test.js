@@ -898,7 +898,7 @@ test("offline book grid defaults to all local volumes, hides destructive actions
   assert.ok(locateButton(context.root,"固定"));
 });
 
-test("tap a non-recommended word, read and save, then continue at the same line",async t=>{
+test("tap a verb with a reading, save and continue at the same line",async t=>{
   const {quickStudy,renderWords}=await import("../../studio/web/tap-study.js");
   const previous=globalThis.window;
   let y=0;
@@ -918,7 +918,7 @@ test("tap a non-recommended word, read and save, then continue at the same line"
   },null,()=>{});
   renderWords(line,segment.source,{words:[token]},"smart",quick.seen);
   const word=line.find(x=>x.attributes["data-at"]==="2");
-  assert.equal(line.textContent,segment.source);
+  assert.equal(line.textContent,"彼は断った(ことわった)。");
   word.dataset={at:"2"};
   word.parentElement=line;
   word.isConnected=true;
@@ -944,7 +944,7 @@ test("tap a non-recommended word, read and save, then continue at the same line"
   locateButton(line,"继续阅读").click();
   await setImmediate();
   assert.equal(y,0);
-  assert.equal(line.textContent,segment.source);
+  assert.equal(line.textContent,"彼は断った(ことわった)。");
   assert.equal(writes[0][0],"documents/"+workId+"/study");
   const {capture_id,...payload}=writes[0][1];
   assert.match(capture_id,/^[0-9a-f]{64}$/);

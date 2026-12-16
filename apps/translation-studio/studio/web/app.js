@@ -1,3 +1,5 @@
+import {practiceStore} from "./drills.js";
+import {showLearning} from "./learning.js";
 import {showPatterns} from "./patterns.js";
 import {readingHub} from "./reading-hub.js";
 import {createWordbook} from "./wordbook.js";
@@ -46,7 +48,7 @@ let disconnected = false;
 let session = 0;
 let credential;
 let storageIssue = "";
-let hub, wordbook, navigation, backButton;
+let practice, hub, wordbook, navigation, backButton;
 const currentCredential = () => authMode === "paperbridge" ? deviceCredential() : token;
 
 async function releaseCookieShelf() {
@@ -73,6 +75,8 @@ async function connect(settings) {
   }
   device = opened;
   hub=readingHub(api,device,notify);
+  practice=practiceStore(api,device?.books,hub,authMode==="paperbridge",notify);
+  if(settings)practice.sync();
   disconnected = !settings;
   config = settings || {};
   navigation=createNavigation(history,location,()=>window.scrollY);
@@ -98,11 +102,12 @@ window.addEventListener("storage",event=>{
 window.addEventListener("pageshow",checkSession);
 window.addEventListener("focus",()=>{
   checkSession();
-  if (config && navigator.onLine) {hub?.sync();wordbook?.sync();}
+  if (config && navigator.onLine) {hub?.sync();wordbook?.sync();practice?.sync(true);}
 });
 window.addEventListener("online",async()=>{
   if (!config) return;
   await Promise.all([hub?.sync(),wordbook?.sync()]);
+  await practice?.sync(true);
   if(disconnected && navigator.onLine && hub && !hub.offline) {
     if(/^(read|offline|review)\//.test(parseRoute().join("/"))) {
       disconnected=false;
@@ -112,9 +117,10 @@ window.addEventListener("online",async()=>{
   }
 });
 document.addEventListener("visibilitychange",()=>{
-  if(!document.hidden && config && navigator.onLine)hub?.sync();
+  if(!document.hidden && config && navigator.onLine){hub?.sync();practice?.sync();}
 });
 window.setInterval(()=>{
+  if(config && !document.hidden && navigator.onLine && practice?.waiting)practice.sync();
   if(config && !document.hidden && navigator.onLine && (hub?.waiting || ["read","offline","review","books","study"].includes(parseRoute()[0]||"books")))hub?.sync(true);
 },20000);
 let viewController;
@@ -143,7 +149,7 @@ if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const sections = [
   ["books", "书架", "offline", showOffline],
   ["library", "作品库", "library", showLibrary],
-  ["study", "学习本", "study", showStudy],
+  ["study", "学习", "study", showLearning],
   ["overview", "总览", "overview", showDashboard],
   ["jobs", "任务", "jobs", showJobs],
   ["glossary", "术语", "glossary", showGlossary],
@@ -162,6 +168,7 @@ function logout(message) {
   if (typeof message !== "string") message = "";
   viewController?.abort();
   ++session;
+  practice?.close();practice=null;
   hub?.close();hub=null;
   wordbook?.close();
   wordbook=null;
@@ -219,7 +226,7 @@ function renderLogin(message = "") {
 function renderShell() {
   const nav = h("nav", { class: "nav-items", "aria-label": "工作台导航" });
   navItems = sections.map(([name, label, glyph]) =>
-    h("a", { class: "nav-item", href: name==="study"?"#/study/patterns":"#/" + name, "data-section": name }, icon(glyph), h("span", {}, label)));
+    h("a", { class: "nav-item", href: "#/" + name, "data-section": name }, icon(glyph), h("span", {}, label)));
   nav.append(...navItems);
   backButton=button("← 返回",()=>navigation?.back(),"shell-back",{"aria-label":"返回上一页"});
   content = h("main", { id: "studio-main", tabindex: "-1", class: "main-content" });
@@ -314,7 +321,7 @@ async function renderRoute(restore=false) {
   }
   const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
-    wordbook,undo,view,hub,preview:page==="review",
+    wordbook,undo,view,hub,practice,preview:page==="review",
     checkpoint:()=>{navigation.checkpoint();backButton.hidden=false;},
     back:()=>navigation.back(),
     cleanRoute:hash=>navigation.clean(hash),
@@ -365,7 +372,8 @@ async function renderRoute(restore=false) {
     }
     if (page==="study" && identity==="patterns" && (!subview || /^[0-9a-f]{64}$/.test(subview)) && !versionId)
       await showPatterns(context,subview);
-    else if (page==="study" && disconnected && !identity) await showPatterns(context);
+    else if (page==="study" && !identity)await showLearning(context);
+    else if(page==="study" && identity==="words" && !subview)await showStudy(context);
     else if (disconnected && page !== "books" && !isReader) await showOffline(context,true);
     else if (isReader) await showReader(context, identity);
     else if(page==="study"&&/^[0-9a-f]{64}$/.test(identity||"")&&!subview)await showStudy(context,identity);

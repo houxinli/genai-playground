@@ -1,3 +1,4 @@
+import {annotated} from "./study-ruby.js";
 import {notebookTabs} from "./patterns.js";
 import {pointSpan,saveLanguage} from "./language-marks.js";
 import {h, input, button, feedback, select, pageTitle, loading, pager, empty, linkButton} from "./ui.js";
@@ -230,7 +231,7 @@ export async function showStudy(context, documentId) {
   const view=context.view || {};
   const search=input({type:"search",value:view.search || "",maxlength:500,placeholder:"搜单词、读音、例句或笔记","aria-label":"搜索学习本"});
   const kind=select([["","全部内容"],["word","单词本"],["n2","N2 真题词条"],["bookmark","书签与例句"]],view.kind || "",{"aria-label":"内容类型"});
-  const state=select([["","全部状态"],["learning","学习中"],["mastered","已复习"]],view.state ?? "learning",{"aria-label":"掌握状态"});
+  const state=select([["","全部状态"],["learning","学习中"],["mastered","已掌握"]],view.state ?? "learning",{"aria-label":"掌握状态"});
   const list=h("div",{class:"study-list"},loading()), count=h("span",{class:"quiet",role:"status"});
   let page=view.offset || 0, generation=0, timer, quiz=view.quiz || false, current=[];
   const size=12;
@@ -251,14 +252,14 @@ export async function showStudy(context, documentId) {
     context.hosted && h("div",{class:"actions"},
       h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N3#drill/weak"},"N3 薄弱项"),h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N2&section=vocabulary#practice"},"N2 词汇"),
       h("a",{target:"_blank",rel:"noopener noreferrer",href:"/jlpt/?level=N2&section=grammar#practice"},"N2 语法")));
-  context.root.replaceChildren(pageTitle(documentId?"本篇学习本":"学习本","点查的生词自动收在这里。自测时先还原原句，再看答案。",
+  context.root.replaceChildren(pageTitle(documentId?"本篇学习":"学习","点查的生词自动收在这里。自测时先还原原句，再看答案。",
       [...(documentId?[linkButton("返回阅读","#/read/"+documentId)]:[]),exportButton,mode]),
     notebookTabs(documentId,false),guidance,h("div",{class:"study-filters"},search,kind,state),count,list);
   function card(item){
     const link=studyLink(item)?.replace("#/read/","#/review/"), target=link ? h("a",{href:link},"回到第 "+(item.index+1)+" 段") : h("span",{},"原文已更新");
     const prompt=recall(item.source,item.token,focus());
     const answer=h("div",{class:"study-answer",hidden:quiz},
-      quiz && prompt.answer && h("p",{lang:"ja"},item.source),
+      quiz && prompt.answer && h("p",{lang:"ja"},annotated(item)),
       prompt.hint && h("div",{},h("strong",{},prompt.hint.form),h("p",{},prompt.hint.meaning),h("small",{},prompt.hint.contrast)),
       item.token&&examLink(item.token),
       item.token&&term(item.token),item.token&&h("p",{},item.token.meaning||"暂无可靠释义"),
@@ -267,8 +268,13 @@ export async function showStudy(context, documentId) {
       item.note&&h("p",{class:"study-note"},item.note),credits(item.credit));
     const reveal=button("看答案",()=>{answer.hidden=!answer.hidden;reveal.textContent=answer.hidden?"看答案":"隐藏答案";reveal.setAttribute("aria-expanded",String(!answer.hidden));},
       "secondary",{"aria-expanded":"false"});
-    const master=button(item.mastered?"再学一次":"复习完成",()=>operation(context,master,async()=>{
-        await context.api("study/"+item.id,{method:"PATCH",body:{expected_seq:item.seq,mastered:!item.mastered}});
+    const master=button(item.mastered?"再学一次":"已掌握",()=>operation(context,master,async()=>{
+        if(item.token && context.practice && navigator.onLine===false){
+          await context.practice.rate(item,item.mastered?"restore":"master","card");
+        }else{
+          await context.api("study/"+item.id,{method:"PATCH",body:{expected_seq:item.seq,mastered:!item.mastered}});
+          context.practice?.sync(true);
+        }
         await load(page);
       }),"secondary");
     const edit=h("div",{hidden:true,class:"study-edit"});
@@ -284,12 +290,12 @@ export async function showStudy(context, documentId) {
       await remove(context,item); await load(page);
     }),"quiet-button");
     return h("article",{class:"panel study-card"},h("div",{class:"study-cap"},h("small",{},item.title),target),
-      !quiz&&item.token&&h("h2",{lang:"ja"},item.token.text),
+      !quiz&&item.token&&h("h2",{lang:"ja"},(item.token.spoken || (item.token.lemma===item.token.text&&item.token.reading))?h("ruby",{},item.token.text,h("rt",{},item.token.spoken||item.token.reading)):item.token.text),
       quiz&&h("strong",{},item.token?"还原词形，回想原形与读音":prompt.answer?"补出句型，说说人物的语气":"试着用中文复述这句"),
-      h("p",{lang:"ja"},quiz?prompt.question:item.source),
+      h("p",{lang:"ja"},quiz?prompt.question:annotated(item)),
       answer,edit,h("div",{class:"actions"},quiz&&reveal,listen(item.word||item.source,"听读例句或生词"),master,
         !quiz&&button("编辑笔记",()=>{edit.hidden=!edit.hidden;if(!edit.hidden)note.focus();},"quiet-button"),!quiz&&del),
-      item.mastered && h("small",{class:"quiet"},"已复习"));
+      item.mastered && h("small",{class:"quiet"},"已掌握"));
   }
   function render(){
     if(!current.length){
@@ -305,11 +311,23 @@ export async function showStudy(context, documentId) {
     const ticket=++generation,query=params();
     query.set("offset",offset);query.set("limit",size);
     try{
-      const data=await context.api("study?"+query);
+      let data;
+      try {
+        if(!context.practice || navigator.onLine!==false)data=await context.api("study?"+query);
+        else throw {status:0};
+      }catch(error){
+        if(!context.practice || (error.status!==0&&error.status<500))throw error;
+        await context.practice.ready;
+        const saved=context.practice.words().filter(w=>(!documentId||documentId===w.document_id) &&
+          (!kind.value||kind.value==="word"||(kind.value==="n2"&&w.token?.exam)) &&
+          (!state.value || w.mastered===(state.value==="mastered")) &&
+          [w.source,w.word,w.title,w.note,w.token?.meaning,w.token?.reading].join(" ").includes(search.value.trim()));
+        data={total:saved.length,items:saved.slice(offset,offset+size),offline:true};
+      }
       if(!context.active()||ticket!==generation)return;
       if(!data.items.length&&offset)return load(Math.max(0,offset-size));
       current=data.items;total=data.total;page=offset;
-      count.textContent=total+" 条记录";
+      count.textContent=total+" 条记录"+(data.offline?" · 本机缓存的词汇":"");
       mode.disabled=exportButton.disabled=!total;
       render();
       if(scroll)count.scrollIntoView({block:"center"});

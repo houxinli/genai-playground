@@ -88,7 +88,7 @@ export async function showOffline(context,fallback=false) {
     draw();
   },"quiet-button"));
   const manageButton=button("管理",()=>{manage=!manage;draw();},"secondary",{"aria-pressed":"false"});
-  const title=pageTitle("书架",null,[manageButton,linkButton("句型本","#/study/patterns","secondary")]);
+  const title=pageTitle("书架",null,[manageButton,linkButton("学习","#/study","secondary")]);
   const emptyState=h("div",{hidden:true});
   const clear=button("清空本机副本",()=>perform(async()=>{
     if (!confirm("清空本机所有合集和作品副本？保留待同步进度与标注。云端作品与学习偏好不受影响。")) return;

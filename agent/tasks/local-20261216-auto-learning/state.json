@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261216-auto-learning",
+  "title": "阅读自动标注与学习",
+  "status": "complete",
+  "branch": "feat/studio-auto-learning",
+  "objective": "自动识别 N3 至 N2 学习点、注音、闪卡与原句题",
+  "github": {
+    "issue": null,
+    "pull_request": 215
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261216-auto-learning",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "modification of JLPT attempts",
+      "new paid model jobs"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/30-auto-learning.md",
+      "purpose": "自动发现、读音和离线练习",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "自动提示与复习流程",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "自动标注、掌握后抑制和单击收录",
+        "闪卡、选择题与 JLPT 关联"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "发布并核验",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "核对 HTTPS 缓存、私有接口、旧例句与练习状态"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "318 Python and 112 Node tests passed",
+        "timestamp": "2026-12-16T16:19:39.412964+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-16T16:19:39.412964+00:00"
+      },
+      {
+        "command": "Two isolated Chromium contexts",
+        "status": "passed",
+        "summary": "Verified single tap discovery, no double-tap save, mastery across chapters, cached ruby, flashcards and mistakes, offline and cross-device review sync with synthetic data.",
+        "timestamp": "2026-12-16T16:19:39.412964+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-16T16:19:39.412964+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Published 88eb989 on Paperbridge 579ae05. Confirmed integrity of deployed shell, login paths, access controls, existing example readings and 33 public N2 option targets.",
+        "timestamp": "2026-12-16T16:19:39.412964+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-learning-release",
+    "timestamp": "2026-12-16T16:19:39.412964+00:00",
+    "agent": "codex",
+    "observed_head": "88eb989e663231da6a24d05d450f6a8791a3880b",
+    "summary": "Published 88eb989 on Paperbridge 579ae05. Confirmed integrity of deployed shell, login paths, access controls, existing example readings and 33 public N2 option targets."
+  },
+  "next_task": null
+}

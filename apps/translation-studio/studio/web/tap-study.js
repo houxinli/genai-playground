@@ -1,3 +1,4 @@
+import {masteredForms,normalizeForm} from "./discovery.js";
 import {saveLanguage,pointSpan} from "./language-marks.js";
 import {h,button} from "./ui.js";
 import {autoCollect} from "./wordbook.js";
@@ -41,33 +42,31 @@ function provisional(source,spans) {
   });
 }
 
-export function shouldRead(token,mode,seen) {
+export function shouldRead(token,mode,seen,mastered) {
   if (mode==="off") return false;
   if (mode==="all") return true;
-  return seen.has(keyFor(token)) ||
-    (!isBasic(token) && Boolean((token.exam || token.uncommon) && token.meaning));
+  if (mastered?.has(keyFor(token)))return false;
+  if (seen.has(keyFor(token))) return true;
+  if (token.pos==="作品用语" || token.pos==="四字熟语") return true;
+  if (isBasic(token)) return false;
+  return Boolean(token.exam || token.uncommon || /[\p{Script=Han}々]/u.test(token.text||token.lemma||""));
 }
 
-export function renderWords(node,source,row,mode,seen,suggested=new Set(),piece={cp:0,at:0}) {
+export function renderWords(node,source,row,mode,seen,mastered=new Set(),piece={cp:0,at:0}) {
   const runs=wordRuns(source,row?.words,piece.cp) || provisional(source,row?.spans);
   let ruby=false,first=true;
-  let budget=Math.min(2,Math.ceil(source.length/55));
   const nodes=runs.map(run=>{
     const {text,token,at}=run;
     if (!token) return text;
     const item=h("span",{class:"tap-word","data-at":at+piece.at,role:"button",tabindex:first?"0":"-1"});
     first=false;
-    if(piece.note && token.start < piece.note.start+Array.from(piece.note.term).length &&
+    if(piece.note && !piece.auto && token.start < piece.note.start+Array.from(piece.note.term).length &&
       token.start+Array.from(text).length>piece.note.start)item.classList.add("guided-expression");
     item.tapToken=token;
-    let show=shouldRead(token,mode,seen) && /[\p{Script=Han}々]/u.test(text) && kana.test(token.spoken||"");
-    if (show && mode==="smart" && !seen.has(keyFor(token))) {
-      const key=keyFor(token);
-      if (!budget || suggested.has(key)) show=false;
-      else {budget--;suggested.add(key);}
-    }
+    const pronunciation=token.spoken || (token.lemma===text?token.reading:"");
+    const show=shouldRead(token,mode,seen,mastered) && /[\p{Script=Han}々]/u.test(text) && kana.test(pronunciation||"");
     ruby ||= show;
-    if (show) renderJapanese(item,text,[{text,reading:token.spoken}],true);
+    if (show) renderJapanese(item,text,[{text,reading:pronunciation}],true);
     else item.textContent=text;
     return item;
   });
@@ -112,7 +111,8 @@ export function quickStudy(context,doc,line,refresh) {
   function draw(current,token) {
     if (active!==current) return;
     const {panel,segment,at}=current;
-    const grammar=pointAt(segment.source,at,token);
+    const hint=pointAt(segment.source,at,token);
+    const grammar=hint && !masteredForms(context.hub?.allMarks()||[]).has(normalizeForm(hint.identity))?hint:null;
     const reading=token.spoken || token.reading;
     const label=token.lemma!==token.text ? "原形 "+token.lemma+(token.reading?"（"+token.reading+"）":"") : "";
     const done=button("继续阅读",()=>close(),"primary");
@@ -202,7 +202,17 @@ export function quickStudy(context,doc,line,refresh) {
 
   function click(event,segment) {
     if (event.target.closest?.(".tap-panel")) return true;
+    const study=event.target.closest?.(".study-hit");
     const word=event.target.closest?.(".tap-word");
+    if(study?.hint && context.openCue) {
+      cancel();
+      if(Date.now()<suppressUntil || event.detail>1 || window.getSelection?.()?.isCollapsed===false)return true;
+      const hint=study.hint;
+      timer=setTimeout(()=>{
+        if(window.getSelection?.()?.isCollapsed!==false)context.openCue(hint,word);
+      },405);
+      return true;
+    }
     if (!word) {close();return false;}
     cancel();
     if (Date.now()<suppressUntil || event.detail>1 || window.getSelection?.()?.isCollapsed===false) return true;
@@ -220,6 +230,10 @@ export function quickStudy(context,doc,line,refresh) {
     return true;
   }
   function keydown(event,segment) {
+    const cue=event.target.closest?.(".study-hit") || event.target.querySelector?.(".study-hit");
+    if(cue?.hint && context.openCue && (event.key==="Enter"||event.key===" ")){
+      event.preventDefault();cancel();context.openCue(cue.hint,cue.closest(".tap-word"));return;
+    }
     const word=event.target.closest?.(".tap-word");
     if (!word) return;
     if (event.key==="Enter" || event.key===" ") {
@@ -244,5 +258,5 @@ export function quickStudy(context,doc,line,refresh) {
     return true;
   }
   context.signal?.addEventListener("abort",()=>close(false),{once:true});
-  return {click,keydown,double,close,cancel,scrolling,seen,get anchor(){return active?.anchor;}};
+  return {click,open,keydown,double,close,cancel,scrolling,seen,get anchor(){return active?.anchor;}};
 }

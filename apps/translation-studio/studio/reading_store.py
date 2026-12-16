@@ -18,6 +18,7 @@ def lookup_segment(root, source):
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS practice_progress(target TEXT PRIMARY KEY,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS book_marks(id TEXT PRIMARY KEY,body TEXT NOT NULL,deleted INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS reading_history(
     document_id TEXT, revision_id TEXT, position INTEGER, fraction REAL, updated_at TEXT,
@@ -300,7 +301,9 @@ class ReadingStore:
             total = db.execute("SELECT count(*) AS n" + sql, args).fetchone()["n"]
             items = [_card(row) for row in db.execute("SELECT *" + sql + " ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",
                                                         (*args, limit, offset))]
+        from .practice import annotate
         for item in items:
+            annotate(self, item)
             if item.get("token") and (ref := evidence(refs, item["token"].get("lemma"))):
                 item["token"]["exam"] = ref
             try:
