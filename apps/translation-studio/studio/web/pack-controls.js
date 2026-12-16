@@ -15,7 +15,7 @@ export function transferStatus(context,offline=false) {
       h("small",{},state.name));
     const tools=h("div",{class:"actions"},
       state.active ? button("暂停",transfers.pause,"secondary") : button("收起",transfers.dismiss,"quiet-button"),
-      !offline && linkButton("书架","#/offline","quiet-button"));
+      !offline && linkButton("书架","#/books","quiet-button"));
     const bar=h("progress",{max:state.total,value:state.done,"aria-label":"离线保存进度"});
     slot.replaceChildren(labels,tools,bar);
     if (state.message) slot.append(h("small",{role:"status"},state.message));

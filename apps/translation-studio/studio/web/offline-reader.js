@@ -145,11 +145,11 @@ export async function openReader(context,id,query) {
   if (local) {
     if (!cached) throw new Error("此篇尚未保存到本机，请联网后在作品库打开。");
     initial = localPage(cached,context.targetIndex);
-    books.touch(id,cached.reading).catch(()=>{});
+    if(!context.preview)books.touch(id,cached.reading).catch(()=>{});
   }
   if (!context.active()) return initial;
-  const ready = local ? Promise.resolve(cached) : cacheBook(books,initial,api);
-  context.deviceControls = controls(context,initial,ready);
+  const ready = local || context.preview ? Promise.resolve(cached) : cacheBook(books,initial,api);
+  if(!context.preview)context.deviceControls = controls(context,initial,ready);
   context.pendingProgress = h("small",{class:"quiet",role:"status",hidden:!queue.pending(id)},"进度已记在本机，联网后同步");
   queue.onSync(synced=>{if(synced===id)context.pendingProgress.hidden=true;},context.signal);
   context.api = async (route,options={}) => {

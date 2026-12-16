@@ -1,7 +1,10 @@
 // Keep private search strings and reading positions in tab memory, outside history.state.
 export function parentRoute(hash) {
   const [section,id,sub] = hash.replace(/^#\/?/,"").split("/");
-  if (section==="read") return "library";
+  if (section==="review")return "study/patterns";
+  if (section==="read") return /^[a-f0-9]{64}$/.test(id) ? "books" : "library";
+  if (section==="books" || (section==="offline" && !id)) return "";
+  if (section==="study" && id==="patterns")return sub?"study/patterns":"books";
   if (section==="library" && sub==="versions" && /^[a-f0-9]{64}$/.test(id)) return "library/"+id;
   if (id && ["library","study","jobs","offline","imports"].includes(section)) return section;
   return section && section!=="overview" ? "overview" : "";

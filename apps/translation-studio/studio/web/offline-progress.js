@@ -92,5 +92,5 @@ export function progressQueue(books, api, notify, storage = localStorage) {
     }
   }
   const clear = () => ids().forEach(remove);
-  return {save,drain,pending,remove,clear,onSync,close(){closed=true;listeners.clear();clear();}};
+  return {save,drain,pending,count:()=>ids().length,remove,clear,onSync,close(){closed=true;listeners.clear();clear();}};
 }

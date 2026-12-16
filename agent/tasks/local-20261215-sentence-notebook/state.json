@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "task_id": "local-20261215-sentence-notebook",
+  "title": "书架与语法标注",
+  "status": "complete",
+  "branch": "feat/studio-sentence-notebook",
+  "objective": "多端续读、句型标记与原文复习",
+  "github": {
+    "issue": null,
+    "pull_request": 214
+  },
+  "scope": {
+    "in": [
+      "apps/translation-studio",
+      "agent/tasks/local-20261215-sentence-notebook",
+      "Paperbridge translation integration"
+    ],
+    "out": [
+      "broker services",
+      "existing library files",
+      "new paid model jobs"
+    ]
+  },
+  "context_files": [
+    {
+      "path": "apps/translation-studio/docs/specs/29-sentence-notebook.md",
+      "purpose": "阅读进度和标注同步、学习本与复习",
+      "required": true
+    }
+  ],
+  "decisions": [],
+  "open_questions": [],
+  "blockers": [],
+  "plan": [
+    {
+      "id": "S1",
+      "title": "统一书架与语言标注",
+      "status": "completed",
+      "depends_on": [],
+      "acceptance": [
+        "书架近期记录和待同步进度",
+        "语法、用法、句法的标记和回原句"
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "发布并核验",
+      "status": "completed",
+      "depends_on": [
+        "S1"
+      ],
+      "acceptance": [
+        "核对 HTTPS 缓存、匿名保护和生产库兼容性"
+      ]
+    }
+  ],
+  "next_action": null,
+  "validation": {
+    "required_commands": [
+      "make studio-test",
+      "make agent-validate"
+    ],
+    "last_results": [
+      {
+        "command": "make studio-test",
+        "status": "passed",
+        "summary": "316 Python and 104 Node tests passed",
+        "timestamp": "2026-12-16T08:01:38.340254+00:00"
+      },
+      {
+        "command": "conda run -n llm python -m pytest tasks/translation/src -q",
+        "status": "passed",
+        "summary": "554 passed",
+        "timestamp": "2026-12-16T08:01:38.340254+00:00"
+      },
+      {
+        "command": "Two isolated Chromium contexts",
+        "status": "passed",
+        "summary": "Verified mobile offline capture and quiz, desktop sync, custom notes and simulated lesson enrichment, source preview without progress changes and live resume on the other device.",
+        "timestamp": "2026-12-16T08:01:38.340254+00:00"
+      },
+      {
+        "command": "make agent-validate",
+        "status": "passed",
+        "summary": "Task validation passed",
+        "timestamp": "2026-12-16T08:01:38.340254+00:00"
+      },
+      {
+        "command": "Production verification",
+        "status": "passed",
+        "summary": "Paperbridge deployed the bookshelf and sentence notebook. Verified asset hashes and authenticated counts, no progress changes, 401 for anonymous data reads or writes, and login return paths. Synthetic old app upgrade kept offline position.",
+        "timestamp": "2026-12-16T08:01:38.340254+00:00"
+      }
+    ]
+  },
+  "known_unrelated_changes": [],
+  "last_checkpoint": {
+    "checkpoint_id": "cp-notebook-release",
+    "timestamp": "2026-12-16T08:01:38.340254+00:00",
+    "agent": "codex",
+    "observed_head": "6d82b489701ca032047b4f25178b8a0ff99cce02",
+    "summary": "Paperbridge deployed the bookshelf and sentence notebook. Verified asset hashes and authenticated counts, no progress changes, 401 for anonymous data reads or writes, and login return paths. Synthetic old app upgrade kept offline position."
+  },
+  "next_task": null
+}

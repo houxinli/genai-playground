@@ -16,6 +16,7 @@ async function install() {
     if (Object.keys(config).length !== 1 || !["paperbridge", "token"].includes(config.auth_mode)) {
       throw new Error("Invalid Studio login configuration");
     }
+    await self.skipWaiting();
   } catch (error) {
     await caches.delete(cacheName);
     throw error;

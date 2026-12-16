@@ -95,7 +95,12 @@ class Selection(Input):
 class Mark(Selection):
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     document_id: ObjectID
-    kind: Literal["bookmark","line"]
+    kind: Literal["bookmark","line","grammar","usage","syntax"]
+    label: str = Field(default="", max_length=120)
+    explanation: str = Field(default="", max_length=3000)
+    note: str = Field(default="", max_length=1600)
+    mastered: bool = False
+    changed_ms: int = Field(default=0, ge=0, lt=2**53)
     deleted: bool = False
 
 
@@ -109,22 +114,45 @@ def selected(store, doc_id, value):
     return source
 
 
+_BOUND = ("id", "document_id", "revision_id", "index", "start", "end", "kind")
+STUDY_KINDS = ("grammar", "usage", "syntax")
+
+
 def update_mark(store, value):
-    quote = ""
-    if not value.deleted:
-        text = selected(store, value.document_id, value)
-        quote = text[value.start:value.end]
-    payload = value.model_dump(exclude={"deleted"})
+    language = value.kind in STUDY_KINDS
+    if language and not value.changed_ms:
+        raise ValidationError("学习标注需要记录修改时间。")
+    fields = value.model_dump(exclude={"deleted"}) if language else value.model_dump(include=set(_BOUND))
     with store.db(True) as db:
-        old = db.execute("SELECT body,deleted FROM book_marks WHERE id=?", (value.id,)).fetchone()
-        if old and not all(json.loads(old["body"]).get(k)==v for k,v in payload.items()):
-            raise ConflictError("标注标识已被使用。")
-        body = payload | {"quote":quote, "updated_at":utc_now()}
+        existing = db.execute("SELECT body,deleted FROM book_marks WHERE id=?", (value.id,)).fetchone()
+        previous = json.loads(existing["body"]) if existing else None
+        if previous:
+            if any(previous[k] != fields[k] for k in _BOUND):
+                raise ConflictError("标注标识已被使用。")
+            if (language and previous["changed_ms"] >= value.changed_ms or
+                    not language and (existing["deleted"] or not value.deleted)):
+                return {"deleted":bool(existing["deleted"]), "item":previous}
+        body = {**(previous or {}), **fields, "updated_at":utc_now()}
+        if value.deleted:
+            # 只保留同步去重所需的坐标。较旧的离线重放不能恢复已经移除的笔记。
+            body = {k:body[k] for k in (*_BOUND,"updated_at")}
+            if language:
+                body["changed_ms"] = value.changed_ms
+        elif not previous or existing["deleted"]:
+            source = selected(store, value.document_id, value)
+            body["quote"] = source[value.start:value.end]
+            if language:
+                doc = store.library.get_document(value.document_id)
+                if doc["revision_id"] != value.revision_id:
+                    raise ConflictError("原文已更新，请重新打开作品。")
+                segment = doc["segments"][value.index]
+                start = max(0, value.start-160)
+                body.update(source=source[start:value.end+160], context_start=start,
+                            title=doc["title"], translation=(segment["text"] or "")[:1800])
         db.execute("""INSERT INTO book_marks(id,body,deleted) VALUES(?,?,?)
-                      ON CONFLICT(id) DO UPDATE SET deleted=1,body=excluded.body WHERE excluded.deleted=1""",
+                      ON CONFLICT(id) DO UPDATE SET deleted=excluded.deleted,body=excluded.body""",
                    (value.id, json.dumps(body,ensure_ascii=False), value.deleted))
-        return {"deleted":bool(value.deleted or (old and old["deleted"])),
-                "item":json.loads(old["body"]) if old else body}
+        return {"deleted":value.deleted, "item":body}
 
 
 def register_books(router, catalog, store):

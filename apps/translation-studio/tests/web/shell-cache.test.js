@@ -30,14 +30,15 @@ function worker(scope, version, storage, mode = "paperbridge") {
       };
     },
   };
-  let claimed = false;
-  const self = {clients: {claim() { claimed = true; }}, registration: {scope}, addEventListener: (type, fn) => handlers[type] = fn};
+  let claimed = false,ready=false;
+  const self = {skipWaiting:async()=>{ready=true;},clients: {claim() { claimed = true; }}, registration: {scope}, addEventListener: (type, fn) => handlers[type] = fn};
   const SHELL = {version, assets: {"./": "sha256-abc", "assets/app.js": "sha256-def"}};
   runInNewContext(script, {self, caches, SHELL, URL, Request});
   return (event, path = "", options) => {
     let result;
     const respond = promise => {result = promise;};
     handlers[event]({waitUntil: respond, respondWith: respond, request: new Request(new URL(path, scope), options)});
+    if (event === "install") return result.then(()=>assert.ok(ready));
     if (event === "activate") return result.then(() => assert.ok(claimed));
     return result;
   };

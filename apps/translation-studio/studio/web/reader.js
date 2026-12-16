@@ -1,3 +1,4 @@
+import {saveLanguage} from "./language-marks.js";
 import {bookNavigation} from "./book-navigation.js";
 import {selectionTools} from "./selection-tools.js";
 import {sentencePairs,pieceReadings} from "./sentence-pairs.js";
@@ -66,7 +67,7 @@ export async function showReader(context, identity) {
  if(initial.reading)options.panel.append(passageSearch(context, initial, i=>loadPage(Math.floor(i/60),i)));
  const syncError=h("span",{class:"reader-sync-error",role:"alert",hidden:true});
  const progress=readingProgress(context,initial,message=>{syncError.hidden=!message;syncError.textContent=message;});
- context.registerReader?.(()=>progress.flush(true),initial);
+ if(!context.preview)context.registerReader?.(()=>progress.flush(true),initial);
  const toolbar=h("div",{class:"reader-toolbar"},
   h("div",{class:"reader-languages",role:"group","aria-label":"阅读语言"},controls),rubyToggle,
   options.trigger,options.focusToggle,
@@ -98,15 +99,18 @@ export async function showReader(context, identity) {
    lessonStatus.textContent="精读 · "+indices.length;
    options.progress.after(lessons);
  }
- const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading});
+ if(context.preview)toolbar.append(h("div",{class:"preview-mode"},
+   button("回学习本",context.back,"quiet-button"),h("span",{},"回看不改进度"),
+   button("从这里读",()=>context.navigate("read/"+identity+"/"+position.index+"/"+revision),"secondary")));
+ const finish=button("",toggleFinished,"secondary",{hidden:!initial.reading||context.preview});
  const sequence=(initial.offline?context.device?.sequence:context.libraryState?.sequence) || [];
  const sequencePath=initial.offline?"#/offline/":"#/read/";
  const at=sequence.indexOf(identity);
  const across=at<0?null:h("nav",{class:"jump-pages","aria-label":initial.offline?"合集阅读":"系列阅读"},
   at>0&&linkButton("上一篇",sequencePath+sequence[at-1]),
-  h("a",{href:initial.offline?"#/offline":"#/library"},(initial.offline?"离线合集":"系列筛选")+" · "+(at+1)+" / "+sequence.length+" 篇"),
+  h("a",{href:initial.offline?"#/books":"#/library"},(initial.offline?"离线合集":"系列筛选")+" · "+(at+1)+" / "+sequence.length+" 篇"),
   at+1<sequence.length&&linkButton("下一篇",sequencePath+sequence[at+1]));
- const footer=h("div",{class:"reader-end"},linkButton("返回书架","#/offline","quiet-button"),finish);
+ const footer=h("div",{class:"reader-end"},linkButton("返回书架","#/books","quiet-button"),finish);
  const previous=button("上一页",()=>loadPage(page-1)),next=button("下一页",()=>loadPage(page+1));
  const pagination=h("nav",{class:"reader-pagination","aria-label":"文章分页"},previous,pageLabel,next);
  const translated=()=>Boolean(doc.version_id)&&doc.segments.every(s=>typeof s.text==="string"&&s.text.trim());
@@ -116,7 +120,7 @@ export async function showReader(context, identity) {
  const tools=context.hub && selectionTools(context,initial,views,quick,taps);
  const bookNav=context.hub && bookNavigation(context,initial,()=>({...position,changedAt}),
    (i,fraction=0)=>loadPage(Math.floor(i/60),i,false,fraction),m=>tools.open(m,true));
- if(bookNav)options.trigger.before(bookNav.trigger);
+ if(bookNav){options.trigger.before(bookNav.trigger);toolbar.append(bookNav.remote);}
 
  function align({index,fraction}){
   const rect=views.get(index).element.getBoundingClientRect();
@@ -137,6 +141,7 @@ export async function showReader(context, identity) {
   changedAt=Date.now();
   options.display(position);
   finish.textContent=position.finished?"从头重读":"标记读完";
+  if(context.preview)return;
   if(!document.hidden){started=true;progress.update(position,immediate);}else started=false;
  }
  function onScroll(){
@@ -199,14 +204,14 @@ export async function showReader(context, identity) {
   if(japaneseTitle)renderJapanese(heading,doc.title,pageReadings?.title.spans,readingsOn&&mode!=="zh");
   else heading.textContent=doc.title_zh||doc.metadata?.title_zh||doc.title;
   heading.classList.toggle("has-readings",readingsOn&&mode!=="zh"&&japaneseTitle&&Boolean(pageReadings?.title.spans));
-  document.title=(mode==="ja"?doc.title:doc.title_zh||doc.title)+" · 阅读 · 翻译工作台";
+  document.title=(mode==="ja"?doc.title:doc.title_zh||doc.title)+" · 阅读 · Paperbridge";
   choices.forEach(([value],i)=>controls[i].setAttribute("aria-pressed",String(value===mode)));
   rubyToggle.hidden=mode==="zh";rubyToggle.setAttribute("aria-pressed",String(readingsOn));
   shell.classList.toggle("tap-reading",tapEnabled && mode!=="zh");
   rubyToggle.textContent=({smart:"重点读音",all:"全部读音",off:"不注音"})[rubyMode];
   rubyToggle.title="切换重点读音、全部读音或不注音。自动假名仅供参考";
   shell.setAttribute("data-language",mode);
-  instruction.textContent=(tapEnabled && mode!=="zh"?"点词查义 · 长按选句 · ":"")+
+  instruction.textContent=(tapEnabled && mode!=="zh"?"点词查义 · 长按记句型 · ":"")+
     (pin && mode==="ja"?"双击看中文":"双击展开工具");
   readingStatus.hidden=mode==="zh"||!readingsOn;
   readingStatus.textContent=pending?"加载中…":readingsMessage==="自动读音"?"":readingsMessage;
@@ -258,17 +263,22 @@ export async function showReader(context, identity) {
    const actions=h("div",{class:"reader-actions",hidden:true},context.studyActions?.(doc,s));
    const element=h("section",{class:"reader-paragraph","data-index":s.index});
    const parts=sentencePairs(s.source,s.text,shortPairs);
-   const view={element,actions,parts,source:s.source};
+   const view={element,actions,parts,source:s.source,segment:s};
    views.set(s.index,view);
    if(s.study && initial.guide) {
      const note=s.study;
      view.focusPart=lessonPart(parts,note);
      view.lessonIndex=s.index;
      if(view.focusPart)view.focusPart.note=note;
+     const savePoint=kind=>saveLanguage(context,initial,s,
+       {start:note.start,end:note.start+Array.from(note.term).length},kind,
+       {explanation:note.reading+" · "+note.meaning+"\n"+note.analysis});
      view.lesson=h("aside",{class:"edition-note",hidden:true,"aria-label":"随文精读"},
        h("div",{class:"edition-term"},h("strong",{lang:"ja"},note.term),h("span",{lang:"ja"},note.reading)),
        h("strong",{},note.meaning),h("p",{},note.analysis),
-       h("small",{},"随文精读 · "+initial.guide.model+" · 已随译文保存，AI 讲解供参考"));
+       h("small",{},"随文精读 · "+initial.guide.model+" · AI 讲解供参考"),
+       context.hub&&h("div",{class:"memory-actions"},button("记用法",()=>savePoint("usage"),"quiet-button"),
+         button("记语法",()=>savePoint("grammar"),"quiet-button"),button("记句法",()=>savePoint("syntax"),"quiet-button")));
    }
    for(const part of parts) {
     const ja=part.ja=h("p",{class:"reader-ja",lang:"ja",tabindex:"0","aria-expanded":"false"},part.source);
@@ -276,7 +286,7 @@ export async function showReader(context, identity) {
     const segment=parts.length===1?s:{...s,text:part.text};
     if(tools){
       tools.bind(ja,part,segment);
-      const choose=button("选句精读",()=>tools.open({index:s.index,start:part.cp,end:part.cp+Array.from(part.source).length},true),"quiet-button");
+      const choose=button("选句标记",()=>tools.open({index:s.index,start:part.cp,end:part.cp+Array.from(part.source).length},true),"quiet-button");
       part.choose=choose;
       actions.append(choose);
     }
@@ -346,12 +356,12 @@ export async function showReader(context, identity) {
  const multiTouch=e=>{if(e.pointerType==="touch"&&!e.isPrimary)taps.cancel();};
  document.addEventListener("keydown",escape);document.addEventListener("pointerdown",multiTouch,{passive:true});
  shell.append(...[h("header",{class:"reader-heading"},
-  h("div",{class:"reader-back"},h("a",{href:"#/offline"},"← 书架"),
-   !initial.offline&&h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
+  h("div",{class:"reader-back"},h("a",{href:"#/books"},"← 书架"),
+   !initial.offline&&!context.preview&&h("div",{class:"actions"},pin&&button("重新翻译",()=>openTranslation(context,{works:[initial]}),"quiet-button"),linkButton("审校译文","#/library/"+identity))),
   bookNav?.badge,heading,h("p",{class:"quiet"},(doc.metadata?.creator_name||doc.creator_id)+" · "+doc.segment_count+" 段"+(indices.length?" · 双击点线处看精读":"")),context.deviceControls||
-    (context.device===null&&h("a",{href:"#/offline",class:"quiet"},"此浏览器暂不能离线保存"))),
-  toolbar,bookNav?.remote,bookNav?.transfer,!initial.offline&&provenancePanel(context,doc),
-  !initial.offline&&!pin&&h("div",{class:"reader-translate"},
+    (context.device===null&&h("a",{href:"#/books",class:"quiet"},"此浏览器暂不能离线保存"))),
+  toolbar,bookNav?.transfer,!initial.offline&&!context.preview&&provenancePanel(context,doc),
+  !initial.offline&&!context.preview&&!pin&&h("div",{class:"reader-translate"},
    h("p",{},doc.stale?"原文已更新，可重新翻译。":"此篇还没有已发布的中文译文。"),
    button("翻译这篇",()=>openTranslation(context,{works:[initial]}),"primary")),
   article,pagination,bookNav?.across||across,footer,bookNav?.sheet].filter(Boolean));
@@ -383,7 +393,7 @@ export async function showReader(context, identity) {
  draw();
  if(initial.reading){
   if(target!=null||index>0||position.fraction>0)align(position);
-  if(target!=null) {
+  if(target!=null && !context.preview) {
    const hash=(context.localOnly?"#/offline/":"#/read/")+identity;
    if(context.cleanRoute)context.cleanRoute(hash);
    else if(globalThis.history?.replaceState)history.replaceState(history.state,"",hash);

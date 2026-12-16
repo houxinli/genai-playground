@@ -1,3 +1,4 @@
+import {showPatterns} from "./patterns.js";
 import {readingHub} from "./reading-hub.js";
 import {createWordbook} from "./wordbook.js";
 import {createNavigation} from "./navigation.js";
@@ -103,7 +104,7 @@ window.addEventListener("online",async()=>{
   if (!config) return;
   await Promise.all([hub?.sync(),wordbook?.sync()]);
   if(disconnected && navigator.onLine && hub && !hub.offline) {
-    if(/^(read|offline)\//.test(parseRoute().join("/"))) {
+    if(/^(read|offline|review)\//.test(parseRoute().join("/"))) {
       disconnected=false;
       const label=document.querySelector(".connected");
       if(label)label.textContent="会话已连接";
@@ -114,8 +115,8 @@ document.addEventListener("visibilitychange",()=>{
   if(!document.hidden && config && navigator.onLine)hub?.sync();
 });
 window.setInterval(()=>{
-  if(config && !document.hidden && navigator.onLine && (hub?.waiting || ["read","offline"].includes(parseRoute()[0])))hub?.sync();
-},60000);
+  if(config && !document.hidden && navigator.onLine && (hub?.waiting || ["read","offline","review","books","study"].includes(parseRoute()[0]||"books")))hub?.sync(true);
+},20000);
 let viewController;
 let flushReader;
 let lastReader = null;
@@ -140,10 +141,10 @@ try {
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
 const sections = [
-  ["overview", "总览", "overview", showDashboard],
+  ["books", "书架", "offline", showOffline],
   ["library", "作品库", "library", showLibrary],
-  ["offline", "书架", "offline", showOffline],
   ["study", "学习本", "study", showStudy],
+  ["overview", "总览", "overview", showDashboard],
   ["jobs", "任务", "jobs", showJobs],
   ["glossary", "术语", "glossary", showGlossary],
   ["imports", "导入", "imports", showImports],
@@ -154,7 +155,7 @@ const sections = [
 function brand() {
   return h("div", { class: "brand" },
     h("span", { class: "brand-mark", "aria-hidden": "true" }, h("span", {}, "訳")),
-    h("div", {}, h("strong", {}, "翻译工作台"), h("small", {}, "Translation Studio", authMode === "paperbridge" && h("a", {href:"/novels/",class:"legacy-reading-link"}, " · 旧版修订"))));
+    h("div", {}, h("strong", {}, "日语阅读"), h("small", {}, "Paperbridge", authMode === "paperbridge" && h("a", {href:"/novels/",class:"legacy-reading-link"}, " · 旧版修订"))));
 }
 
 function logout(message) {
@@ -218,7 +219,7 @@ function renderLogin(message = "") {
 function renderShell() {
   const nav = h("nav", { class: "nav-items", "aria-label": "工作台导航" });
   navItems = sections.map(([name, label, glyph]) =>
-    h("a", { class: "nav-item", href: "#/" + name, "data-section": name }, icon(glyph), h("span", {}, label)));
+    h("a", { class: "nav-item", href: name==="study"?"#/study/patterns":"#/" + name, "data-section": name }, icon(glyph), h("span", {}, label)));
   nav.append(...navItems);
   backButton=button("← 返回",()=>navigation?.back(),"shell-back",{"aria-label":"返回上一页"});
   content = h("main", { id: "studio-main", tabindex: "-1", class: "main-content" });
@@ -289,7 +290,8 @@ async function renderRoute(restore=false) {
   const version = ++viewVersion;
   const route=parseRoute();
   if (route[0]==="mastery") {route[0]="study";navigation.clean("#/study");}
-  const [page = "overview", identity, subview, versionId, ...extra] = route;
+  if(route[0]==="offline" && route.length===1){route[0]="books";navigation.clean("#/books");}
+  const [page = "books", identity, subview, versionId, ...extra] = route;
   const view=navigation.view;
   const scroll=navigation.scroll;
   backButton.hidden=!navigation.canBack();
@@ -297,22 +299,22 @@ async function renderRoute(restore=false) {
     libraryState.filters={...view.shelf.filters};
     libraryState.offset=view.shelf.offset;
   }
-  const navKey=page==="read"?"library":page;
+  const navKey=page==="review"?"study":["read","offline"].includes(page)?"books":page;
   const section = sections.find(([key]) => key === navKey);
-  const isReader = (page === "read" || page === "offline") && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
+  const isReader = (page === "read" || page === "offline" || page==="review") && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || /^\d{1,8}$/.test(subview)) && (!versionId || /^[0-9a-f]{64}$/.test(versionId));
   const isDetail = page === "library" && /^[0-9a-f]{64}$/.test(identity ?? "") && !extra.length &&
     (!subview || (subview === "versions" && /^[0-9a-f]{64}$/.test(versionId ?? "")));
   const isReport = page === "imports" && /^[0-9a-f]{32}$/.test(identity ?? "") && !subview;
   const isJob = page === "jobs" && /^[0-9a-f]{64}$/.test(identity ?? "") && !subview;
-  document.title = (section?.[1] || "页面未找到") + " · 翻译工作台";
+  document.title = (section?.[1] || "页面未找到") + " · 日语阅读";
   for (const item of navItems) {
     if (item.dataset.section === navKey) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }
   const api = makeClient({token,authMode,signal:controller.signal,onUnauthorized:denied});
   const context = {
-    wordbook,undo,view,hub,
+    wordbook,undo,view,hub,preview:page==="review",
     checkpoint:()=>{navigation.checkpoint();backButton.hidden=false;},
     back:()=>navigation.back(),
     cleanRoute:hash=>navigation.clean(hash),
@@ -361,7 +363,10 @@ async function renderRoute(restore=false) {
       if (previous === navigationSave) navigationSave = null;
       if (!context.active()) return;
     }
-    if (disconnected && page !== "offline" && !isReader) await showOffline(context,true);
+    if (page==="study" && identity==="patterns" && (!subview || /^[0-9a-f]{64}$/.test(subview)) && !versionId)
+      await showPatterns(context,subview);
+    else if (page==="study" && disconnected && !identity) await showPatterns(context);
+    else if (disconnected && page !== "books" && !isReader) await showOffline(context,true);
     else if (isReader) await showReader(context, identity);
     else if(page==="study"&&/^[0-9a-f]{64}$/.test(identity||"")&&!subview)await showStudy(context,identity);
     else if (isDetail) await showDocument(context, identity, versionId);
@@ -377,11 +382,21 @@ async function renderRoute(restore=false) {
         return showOffline(context,true);
       }
       content.replaceChildren(pageTitle(section?.[1] || "工作台"), feedback(error.message, "error"),
-        button("重新加载", renderRoute), h("a",{href:"#/offline"}," 返回书架"));
+        button("重新加载", renderRoute), h("a",{href:"#/books"}," 返回书架"));
     }
   }
 }
 
+if(navigator.serviceWorker?.controller) {
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(!config||!toast)return;
+    const update=button("刷新",async()=>{
+      await flushReader?.();
+      location.reload();
+    },"secondary");
+    toast.replaceChildren(h("div",{class:"feedback undo-row",role:"status"},"新版已就绪，刷新后使用。",update));
+  });
+}
 window.addEventListener("popstate", syncRouteView);
 window.addEventListener("hashchange", syncRouteView);
 async function initialize() {

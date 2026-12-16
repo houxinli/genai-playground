@@ -1,3 +1,4 @@
+import {labels,languageMark,changed} from "./language-marks.js";
 import {button,h,input} from "./ui.js";
 import {offerPack,transferStatus} from "./pack-controls.js";
 import {formatDate} from "./state.js";
@@ -57,14 +58,14 @@ export function bookNavigation(context,doc,position,jump,openSelection) {
     const time=Date.parse(recent?.reading.updated_at);
     const p=position();
     if(time>Math.max(lastRemote,p.changedAt) && !hub.offline && !device?.queue.pending(doc.id)
-       && (recent.id!==doc.id || recent.reading.index!==p.index)) {
+       && (recent.id!==doc.id || recent.reading.index!==p.index || Math.abs(recent.reading.fraction-p.fraction)>.12)) {
       lastRemote=time;
       remote.hidden=false;
       remote.replaceChildren(h("span",{},"云端更新至第 "+(book.chapters.indexOf(recent)+1)+" 章 · 第 "+(recent.reading.index+1)+" 段"),
         button("跳转",()=>{remote.hidden=true;go(recent,recent.reading.index,recent.revision_id,recent.reading.fraction);},"quiet-button"),
         button("留在这里",()=>remote.hidden=true,"quiet-button"));
     }
-    if(sheet.open && tab!=="搜索")render();
+    if(sheet.open && tab!=="搜索"){const y=list.scrollTop;render();list.scrollTop=y;}
   }
   function show(name){
     if(!book){context.notify("正在载入整书目录…");hub.sync();return;}
@@ -97,21 +98,22 @@ export function bookNavigation(context,doc,position,jump,openSelection) {
       const marks=hub.allMarks().filter(m=>byId.has(m.document_id));
       if(hub.waiting)list.append(h("small",{},hub.waiting+" 条标注待同步"));
       if(!marks.length)list.append(h("p",{class:"quiet"},"长按日文划线或加书签。进度冲突时，另一端的位置也会保留在这里。"));
-      for(const [kind,label] of [["bookmark","书签"],["line","划线"],["position","其他设备的历史位置"]]){
+      for(const [kind,label] of [...Object.entries(labels),["bookmark","书签"],["line","划线"],["position","其他设备的历史位置"]]){
         const rows=marks.filter(m=>m.kind===kind).sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
         if(!rows.length)continue;
         list.append(h("h3",{},label+" · "+rows.length));
         for(const m of rows){
           const ch=byId.get(m.document_id);
           const mark=button("",()=>go(ch,m.index,m.revision_id,m.fraction),"mark-jump");
-          mark.append(h("small",{},"第 "+(chapters.indexOf(ch)+1)+" 章 · 第 "+(m.index+1)+" 段 · "+formatDate(m.updated_at)),h("span",{},m.quote||ch.title));
+          mark.append(h("small",{},"第 "+(chapters.indexOf(ch)+1)+" 章 · 第 "+(m.index+1)+" 段 · "+formatDate(m.updated_at)),h("span",{},m.quote||ch.title),m.label&&h("small",{},m.label+(m.mastered?" · 已掌握":"")));
           const remove=kind!=="position" && button("移除",()=>context.perform(async()=>{
             if(m.legacy){
               await context.api("study/"+m.id+"/remove",{method:"POST",body:{expected_seq:m.seq}});
               await hub.sync();
-            }else await hub.edit({...m,deleted:true});
+            }else await hub.edit(languageMark(m)?changed(m,{deleted:true}):{...m,deleted:true});
           }),"quiet-button");
           list.append(h("div",{class:"mark-row"},mark,
+            languageMark(m)&&h("a",{href:"#/study/patterns/"+ch.id},"复习"),
             ch.id===doc.id && kind==="line" && button("精读",async()=>{
               sheet.close();await jump(m.index);openSelection(m);
             },"quiet-button"),remove));

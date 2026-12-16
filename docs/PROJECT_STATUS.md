@@ -15,6 +15,8 @@
 
 [随文精读版](../apps/translation-studio/docs/specs/28-study-editions.md)将重点表达和读音绑定到译文哈希，移动端整章下载时预存注音。个人精读使用 Mac 上的 Terra。
 
+[书架与句型本](../apps/translation-studio/docs/specs/29-sentence-notebook.md)记录从原文选区保存的语法、用法和句法，客户端支持离线重试和跨端进度。回原句预览独立于阅读位置。
+
 ## Start Here
 
 建议按下面顺序建立上下文：
