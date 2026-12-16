@@ -17,6 +17,8 @@
 
 [书架与句型本](../apps/translation-studio/docs/specs/29-sentence-notebook.md)记录从原文选区保存的语法、用法和句法，客户端支持离线重试和跨端进度。回原句预览独立于阅读位置。
 
+[自动提示与学习](../apps/translation-studio/docs/specs/30-auto-learning.md)支持 N3 至 N2 的语法、用法和句法发现。原句复习采用独立进度，按既有 N3 节奏排程。只读关联自习室考点与公开真题选项。
+
 ## Start Here
 
 建议按下面顺序建立上下文：

@@ -44,7 +44,7 @@ export function readingHub(api,device,notify) {
     let complete=true;
     for(const mark of [...pending]){
       if(closed)return false;
-      const {quote,updated_at,source,context_start,translation,title,...body}=mark;
+      const {quote,updated_at,source,context_start,translation,title,ruby,...body}=mark;
       let response;
       try {
         response=await api("reading-marks",{method:"POST",body,timeout:9000});

@@ -1,3 +1,6 @@
+import {setKnown} from "./auto-point.js";
+import {practiceLinks} from "./jlpt-links.js";
+import {annotated,quoteRange} from "./study-ruby.js";
 import {h,button,linkButton,input,select,pageTitle,empty} from "./ui.js";
 import {addLesson,changed,exercise,languageMark,labels} from "./language-marks.js";
 
@@ -6,8 +9,9 @@ const normalize=t=>String(t||"").trim().normalize("NFKC").toLowerCase();
 export function notebookTabs(docId,patterns) {
   const suffix=docId?"/"+docId:"";
   return h("nav",{class:"notebook-tabs","aria-label":"学习本分类"},
-    h("a",{href:"#/study/patterns"+suffix,"aria-current":patterns?"page":null},"句型与用法"),
-    h("a",{href:"#/study"+suffix,"aria-current":patterns?null:"page"},"生词与书签"));
+    h("a",{href:"#/study","aria-current":patterns===null?"page":null},"练习"),
+    h("a",{href:"#/study/patterns"+suffix,"aria-current":patterns===true?"page":null},"句型与用法"),
+    h("a",{href:docId?"#/study"+suffix:"#/study/words","aria-current":patterns===false?"page":null},"生词与书签"));
 }
 
 export function notebookRows(all,view,docId) {
@@ -20,10 +24,7 @@ export function notebookRows(all,view,docId) {
 }
 
 function contextLine(m) {
-  const at=m.start-(m.context_start||0);
-  const text=Array.from(m.source||m.quote);
-  return h("p",{lang:"ja",class:"example-line"},text.slice(0,at).join(""),
-    h("mark",{"data-kind":m.kind},m.quote),text.slice(at+m.end-m.start).join(""));
+  return h("p",{lang:"ja",class:"example-line"},annotated(m,{highlight:quoteRange(m)}));
 }
 
 export async function showPatterns(context,docId) {
@@ -47,7 +48,7 @@ export async function showPatterns(context,docId) {
     reset();
   },"secondary");
   const resume=docId?linkButton("回到本章","#/read/"+docId):linkButton("去书架","#/books");
-  const top=pageTitle(docId?"本章学习本":"学习本",null,[resume,quiz]);
+  const top=pageTitle(docId?"本章学习":"学习",null,[resume,quiz]);
   root.replaceChildren(top,notebookTabs(docId,true),
     h("div",{class:"pattern-search"},search,picker),
     h("div",{class:"book-tabs pattern-tabs"},h("div",{role:"group","aria-label":"标注类型"},filters),header),
@@ -83,10 +84,10 @@ export async function showPatterns(context,docId) {
       }
     }),"quiet-button",{disabled:explaining.has(item.id)});
     const answer=h("div",{hidden,class:"study-answer"},
-      h("h2",{lang:"ja"},item.label||item.quote),contextLine(item),
+      h("h2",{lang:"ja"},item.label===item.quote?annotated(item,{text:item.quote,start:quoteRange(item)[0]}):item.label||item.quote),contextLine(item),
       item.explanation&&h("p",{class:"pattern-explanation"},item.explanation),
       item.translation&&h("details",{class:"pattern-translation"},h("summary",{},"查看该段译文"),h("p",{},item.translation)),
-      item.note&&h("p",{class:"study-note"},item.note),
+      practiceLinks(context,item),item.note&&h("p",{class:"study-note"},item.note),
       !item.explanation?.includes("AI 精读 · ")&&h("div",{class:"supplement"},generate,
         h("small",{},"未缓存时需 Mac 在线，会将选区及同段上下文交给 OpenAI，可能消耗额度。")));
     const flip=button(hidden?"看答案":"隐藏答案",()=>{
@@ -94,7 +95,7 @@ export async function showPatterns(context,docId) {
       if(answer.hidden)revealed.delete(item.id);else revealed.add(item.id);
       flip.textContent=answer.hidden?"看答案":"隐藏答案";
     },"secondary");
-    const master=button(item.mastered?"再学一次":"已掌握",()=>editMark(item,{mastered:!item.mastered}),"secondary");
+    const master=button(item.mastered?"再学一次":"已掌握",()=>perform(()=>setKnown(hub,item,!item.mastered)),"secondary");
     const note=h("textarea",{rows:3,maxlength:1600,"aria-label":"学习点笔记",placeholder:"写下你自己的理解…"});
     const label=input({value:item.label, maxlength:120,"aria-label":"句型名称"});
     note.value=item.note||"";

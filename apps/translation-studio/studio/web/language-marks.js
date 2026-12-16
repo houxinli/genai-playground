@@ -34,7 +34,7 @@ export function recurring(source,marks,docId,index) {
 export function exercise(item) {
   const start=item.start-(item.context_start||0),end=item.end-(item.context_start||0);
   const text=cp(item.source);
-  if(item.kind==="syntax")return item.quote;
+  if(item.kind==="syntax"&&!item.label?.includes("～"))return item.source;
   const parts=item.label?.split("～");
   const middle=parts?.length===2 && item.quote.startsWith(parts[0]) && item.quote.endsWith(parts[1])
     ? item.quote.slice(parts[0].length,-parts[1].length) : "";
@@ -43,7 +43,7 @@ export function exercise(item) {
 
 export function changed(mark,fields) {
   const changed_ms=Math.max(Date.now(),(mark.changed_ms||0)+1);
-  return {...mark,...fields,changed_ms,updated_at:new Date(changed_ms).toISOString()};
+  return {...mark,...(mark.automatic?{automatic:false}:{}),...fields,changed_ms,updated_at:new Date(changed_ms).toISOString()};
 }
 
 function lessonText(kind,lesson){
@@ -77,6 +77,7 @@ export async function makeCapture(doc,segment,span,kind,options={}) {
   return changed({id,kind,document_id:doc.id,revision_id:doc.revision_id,title:doc.title,index,source,
     context_start:0,translation:segment.text||"",...value,mastered:false},
     {label:limit(options.label?.trim() || value.label || caption,120),
+     ...(options.concept?{concept:limit(options.concept,120)}:{}),
      note:limit(options.note?.trim(),1600),explanation:limit(explanation,3000)});
 }
 
